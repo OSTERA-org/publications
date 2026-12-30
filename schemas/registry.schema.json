@@ -80,7 +80,7 @@
       "type": "object",
       "description": "Working Groups, keyed by id. A closed group stays listed.",
       "propertyNames": {
-        "$ref": "#/$defs/id"
+        "$ref": "#/$defs/wgId"
       },
       "additionalProperties": {
         "type": "object",
@@ -168,6 +168,10 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*$"
+    },
+    "wgId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
     },
     "date": {
       "type": "string",

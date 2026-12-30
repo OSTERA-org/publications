@@ -70,7 +70,7 @@ func findWorkItem(short string, reg *Registry) (workItemURL, *wgItem, error) {
 	ids := map[string]bool{}
 	if hub, err := loadHub(); err == nil {
 		for _, w := range hub {
-			if w.Website && idRE.MatchString(w.ID) {
+			if w.Website && wgIDRE.MatchString(w.ID) {
 				ids[w.ID] = true
 			}
 		}

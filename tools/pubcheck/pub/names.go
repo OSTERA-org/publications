@@ -18,8 +18,15 @@ import (
 // filenameRE is the normative filename grammar from the publishing process.
 var filenameRE = regexp.MustCompile(`^OSTERA-([A-Z]{2,3})-([0-9]{4,})-([0-9]{4})-([A-Z][A-Z0-9]*)-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?(-(ERRATUM|CORRIGENDUM)-([1-9][0-9]*))?-([a-z]{2})\.([a-z0-9]+)$`)
 
+// wgIDPattern is the grammar of a Working Group id, such as jss or
+// stramien-taken. It is the name of the Working Group's repository, so it
+// may have single dashes between its parts. A short name (idRE) may not,
+// because dashes separate the parts of the filename of a document.
+const wgIDPattern = `[a-z][a-z0-9]*(?:-[a-z0-9]+)*`
+
 var (
 	idRE      = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+	wgIDRE    = regexp.MustCompile(`^` + wgIDPattern + `$`)
 	typeRE    = regexp.MustCompile(`^[A-Z]{2,3}$`)
 	versionRE = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?$`)
 	langRE    = regexp.MustCompile(`^[a-z]{2}$`)

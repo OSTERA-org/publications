@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -321,6 +322,69 @@ func TestAssignWhenTheWorkItemCannotBeFound(t *testing.T) {
 	out.Reset()
 	if _, _, err := findWorkItem("two", nil); err == nil || !strings.Contains(err.Error(), "more than one Working Group has a work item called two") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestWorkingGroupIDWithDash(t *testing.T) {
+	for id, want := range map[string]bool{
+		"jss": true, "stramien-taken": true, "a1-b2-c3": true, "x-509": true,
+		"-jss": false, "jss-": false, "a--b": false, "1a": false, "Jss": false, "a_b": false, "": false,
+	} {
+		if got := wgIDRE.MatchString(id); got != want {
+			t.Errorf("Working Group id %q: accepted is %v, want %v", id, got, want)
+		}
+	}
+
+	// Added on its own, with make add-wg.
+	hub := "- id: stramien-taken\n  name: \"Stramien Taken\"\n  website: true\n"
+	sites(t, hub, nil, nil)
+	root := emptyLists(t)
+	var out bytes.Buffer
+	if err := AddWorkingGroup(root, "stramien-taken", strings.NewReader("\n\n"), &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !wgIs(mustRegistry(t, root), "stramien-taken", "Stramien Taken") {
+		t.Errorf("registry.yaml is wrong:\n%s", readText(t, root, "registry.yaml"))
+	}
+
+	// Its work item is found from the short name alone, through the list
+	// on wg.ostera.org, and from the address of its page.
+	srv := wgSites(t, map[string]map[string]any{"stramien-taken/jes": jesItem(nil)})
+	for _, arg := range []string{"jes", srv.URL + "/stramien-taken/work-items/jes/"} {
+		sites(t, hub, nil, srv)
+		root = emptyLists(t)
+		out.Reset()
+		if err := AllocateNumber(root, "assigned", arg, strings.NewReader("\n\n\n\n\n"), &out, registryNow); err != nil {
+			t.Fatalf("%s: %v\n%s", arg, err, out.String())
+		}
+		reg := mustRegistry(t, root)
+		if !wgIs(reg, "stramien-taken", "Stramien Taken") || !numberIs(reg, 1000, "jes", "assigned", "2026-11-26") {
+			t.Errorf("%s: registry.yaml is wrong:\n%s", arg, readText(t, root, "registry.yaml"))
+		}
+	}
+
+	// A short name still cannot have a dash.
+	if err := AllocateNumber(root, "assigned", "two-parts", strings.NewReader(""), &out, registryNow); err == nil || !strings.Contains(err.Error(), "is not a short name") {
+		t.Errorf("a short name with a dash: got %v", err)
+	}
+}
+
+func TestSchemaWorkingGroupID(t *testing.T) {
+	// The schemas and the Go code accept the same Working Group ids.
+	for _, name := range []string{"registry.schema.json", "metadata.schema.json"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "..", "schemas", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v struct {
+			Defs map[string]struct{ Pattern string } `json:"$defs"`
+		}
+		if err := json.Unmarshal(data, &v); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := v.Defs["wgId"].Pattern, strings.ReplaceAll(wgIDRE.String(), "(?:", "("); got != want {
+			t.Errorf("%s: wgId is %q, want %q", name, got, want)
+		}
 	}
 }
 

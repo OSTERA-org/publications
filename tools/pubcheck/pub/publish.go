@@ -190,7 +190,7 @@ type workItemURL struct {
 	site, wg, id, version, draft string
 }
 
-var workItemURLRE = regexp.MustCompile(`^(https?://[^/]+)/([a-z][a-z0-9]*)/work-items/([a-z][a-z0-9]*)(?:/v([0-9]+(?:\.[0-9]+){1,2})/([0-9]{2,}))?/?(?:index\.html|registry\.json)?$`)
+var workItemURLRE = regexp.MustCompile(`^(https?://[^/]+)/(` + wgIDPattern + `)/work-items/([a-z][a-z0-9]*)(?:/v([0-9]+(?:\.[0-9]+){1,2})/([0-9]{2,}))?/?(?:index\.html|registry\.json)?$`)
 
 func parseWorkItemURL(address string) (workItemURL, error) {
 	m := workItemURLRE.FindStringSubmatch(strings.TrimSpace(address))

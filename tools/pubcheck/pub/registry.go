@@ -77,8 +77,8 @@ func checkWGID(reg *Registry, id string) error {
 	switch {
 	case id == "":
 		return fmt.Errorf("no Working Group id was given; nothing was changed")
-	case !idRE.MatchString(id):
-		return fmt.Errorf("%q is not a Working Group id: use lowercase letters and digits, starting with a letter; nothing was changed", id)
+	case !wgIDRE.MatchString(id):
+		return fmt.Errorf("%q is not a Working Group id: use lowercase letters and digits, starting with a letter, with single dashes only between them; nothing was changed", id)
 	}
 	if wg, ok := reg.WorkingGroups[id]; ok {
 		return fmt.Errorf("Working Group %s is already in registry.yaml, as %s (%s); nothing was changed", id, wg.Name, wg.State)

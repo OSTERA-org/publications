@@ -84,8 +84,8 @@ func checkRegistry(r *Registry, p *Problems) {
 	}
 
 	for id, wg := range r.WorkingGroups {
-		if !idRE.MatchString(id) {
-			p.Addf(path, "Working Group id %q must be lowercase letters and digits, starting with a letter", id)
+		if !wgIDRE.MatchString(id) {
+			p.Addf(path, "Working Group id %q must be lowercase letters and digits, starting with a letter, with single dashes only between them", id)
 		}
 		if wg.Name == "" {
 			p.Addf(path, "Working Group %s has no name", id)

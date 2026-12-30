@@ -191,6 +191,35 @@ func TestPublishNewDocument(t *testing.T) {
 	}
 }
 
+func TestPublishFromWorkingGroupWithDash(t *testing.T) {
+	root := publishFixture(t)
+	edit(t, root, "registry.yaml", "working_groups:\n", "working_groups:\n  stramien-taken:\n    name: Stramien Taken\n    state: active\n")
+	if _, err := git(root, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qam", "add stramien-taken"); err != nil {
+		t.Fatal(err)
+	}
+	pdf := []byte("%PDF jes 02\n")
+	data, err := json.Marshal(jesItem(pdf))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/stramien-taken/work-items/jes/registry.json", func(w http.ResponseWriter, r *http.Request) { w.Write(data) })
+	mux.HandleFunc("/stramien-taken/work-items/jes/v1.0/draft-ts-jordan-jes-02.pdf", func(w http.ResponseWriter, r *http.Request) { w.Write(pdf) })
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	var out bytes.Buffer
+	if err := Publish(root, srv.URL+"/stramien-taken/work-items/jes/", strings.NewReader("\n\nyes\n"), &out, publishNow); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if meta := readText(t, root, "docs/jes/metadata.yaml"); !strings.Contains(meta, "working_group: stramien-taken\n") {
+		t.Errorf("metadata.yaml has the wrong Working Group:\n%s", meta)
+	}
+	if page := readText(t, root, "docs/jes/index.md"); !strings.Contains(page, "[Stramien Taken](https://wg.ostera.org/stramien-taken/)") {
+		t.Errorf("the document page does not link to the Working Group:\n%s", page)
+	}
+}
+
 func TestPublishNewVersion(t *testing.T) {
 	// Version 1.1 of jcs, which is already published as version 1.0.
 	root := gitFixture(t)

@@ -96,7 +96,7 @@ If no remote points to the repository, it stops and prints the command that adds
 
 **What it does.** It adds a Working Group to `working_groups` in `registry.yaml`, as `active`. It asks for:
 
-1. the Working Group id, as in `https://wg.ostera.org/<id>/`, such as `jss`, unless it was given with `ID=`
+1. the Working Group id, as in `https://wg.ostera.org/<id>/`, such as `jss` or `stramien-taken`, unless it was given with `ID=`. It has lowercase letters and digits, starts with a letter, and may have single dashes between them
 2. its name, suggesting it from the list of Working Groups on wg.ostera.org (its name and abbreviation, such as `JSON Signature Scheme (JSS)`), or else from the website settings of its repository
 
 It shows the entry, asks before it adds it, runs `make update` and `make validate`, and prints the git steps, suggesting the branch `add-wg-<id>`.

@@ -195,3 +195,39 @@ func TestPrepareUsesTheAssignedNumber(t *testing.T) {
 		t.Errorf("output:\n%s", out.String())
 	}
 }
+
+// Everything that make prepare wrote was committed and pushed to main too
+// early. It is not published yet, so make publish still finishes it, with
+// another PDF. After that, the PDF can never change.
+func TestPublishAfterPushingTooEarly(t *testing.T) {
+	root, _, _ := prepared(t, nil)
+	commit := func(message string) {
+		t.Helper()
+		if _, err := git(root, "add", "-A"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := git(root, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit("too early")
+	name := "docs/jes/v1.0/OSTERA-TS-1001-2026-JES-v1.0-en.pdf"
+	final := string(testPDF(jesTitle, jesCover(), "1 Scope\nA typo was fixed.\n1", historyPage("2026-12-20")))
+	write(t, root, name, final)
+	var out bytes.Buffer
+	if err := Publish(root, "jes", strings.NewReader("yes\n"), &out, publishNow, false); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	commit("publish jes v1.0")
+	p := &Problems{}
+	if err := checkHistory(root, "HEAD~1", p); err != nil || p.Len() != 0 {
+		t.Errorf("%v %+v", err, p.list)
+	}
+	if err := Publish(root, "jes", strings.NewReader("yes\n"), &out, publishNow, false); err == nil || !strings.Contains(err.Error(), "no new version of jes is prepared") {
+		t.Errorf("published twice: %v", err)
+	}
+	write(t, root, name, final+"\n")
+	if err := checkHistory(root, "HEAD", p); err != nil || p.Len() != 1 {
+		t.Errorf("a published PDF was changed: %v %+v", err, p.list)
+	}
+}

@@ -74,11 +74,16 @@ func checkHistory(root, base string, p *Problems) error {
 		}
 		cur, ok := readFile(root, path)
 		if !ok {
-			p.Addf(path, "was removed, but a published document can never be removed")
+			for _, v := range old.Versions {
+				if isPublished(root, mb, old.Shortname, v.Version) {
+					p.Addf(path, "was removed, but a published document can never be removed")
+					break
+				}
+			}
 			continue
 		}
 		if m := parseMetadata(path, cur, &Problems{}); m != nil {
-			compareVersions(path, old, m, p)
+			compareVersions(path, old, m, func(v string) bool { return isPublished(root, mb, old.Shortname, v) }, p)
 		}
 	}
 	return nil
@@ -127,8 +132,8 @@ func checkChangedPath(root, mb string, c change, oldDocs, curDocs map[string]*Me
 	verDir := strings.Join(parts[:3], "/")
 	switch {
 	case strings.HasPrefix(dir, "v"):
-		if !gitExists(root, mb, verDir) {
-			return // a new version directory; nothing in it is published yet
+		if !gitExists(root, mb, verDir+"/"+sumsFile) {
+			return // new, or only prepared; nothing in it is published yet
 		}
 		switch {
 		case name == pageFile:
@@ -250,9 +255,13 @@ func numberStateForward(from, to string) bool {
 // compareVersions checks that every previously published version entry is
 // still present, in place, and changed only in its status (forward), by
 // appending formats, by appending corrections, or by adding the citation
-// of a version published before citation was recorded.
-func compareVersions(path string, old, cur *Metadata, p *Problems) {
+// of a version published before citation was recorded. A version that was
+// only prepared can still change.
+func compareVersions(path string, old, cur *Metadata, published func(version string) bool, p *Problems) {
 	for i, o := range old.Versions {
+		if !published(o.Version) {
+			continue
+		}
 		if i >= len(cur.Versions) || cur.Versions[i].Version != o.Version {
 			p.Addf(path, "version %s was removed or moved; published versions stay in place, oldest first", o.Version)
 			continue
@@ -278,6 +287,13 @@ func compareVersions(path string, old, cur *Metadata, p *Problems) {
 			p.Addf(path, "version %s was edited; a published entry may only change its status, append formats, append corrections, or add a citation it did not have", o.Version)
 		}
 	}
+}
+
+// isPublished reports whether a version was published at rev. make publish
+// writes its checksums, so a version without them was only prepared, even
+// when it was committed and pushed.
+func isPublished(root, rev, short, version string) bool {
+	return gitExists(root, rev, docsDir+"/"+short+"/"+versionDir(version)+"/"+sumsFile)
 }
 
 func statusForward(from, to string) bool {

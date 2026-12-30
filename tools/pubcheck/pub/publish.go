@@ -122,6 +122,7 @@ func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) e
 	say("What the website will say about it:\n  %s\n\n", metadataPath(target.id))
 	printChecklist(out, reg, m, &m.Versions[len(m.Versions)-1], data, now)
 	say("\nTo change the PDF, edit it, or make a new one from the source document, and\nsave it over the file above. If you change anything that is on this list,\nchange it in metadata.yaml too.\n")
+	say("\nDo not push any of this yet, because the PDF would be on the website before\nit is final.\n")
 	say("\nWhen the PDF is final, run:\n\n  make publish ID=%s\n", target.id)
 	say("\nTo stop instead, and undo everything:\n\n")
 	sayUndo(root, say, target.id)
@@ -356,7 +357,7 @@ func preparedVersion(root, short string) (*Document, *Version, error) {
 		if data, ok := gitShow(root, base, path); ok {
 			if old := parseMetadata(path, data, &Problems{}); old != nil {
 				for _, v := range old.Versions {
-					had[v.Version] = true
+					had[v.Version] = isPublished(root, base, d.Meta.Shortname, v.Version)
 				}
 			}
 		}

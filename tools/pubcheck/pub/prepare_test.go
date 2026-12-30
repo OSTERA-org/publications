@@ -25,7 +25,7 @@ func prepared(t *testing.T, change func(map[string]any)) (root, folder string, o
 	srv := wgSite(t, "jes", item, map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 	sites(t, testHub, nil, srv)
 	out = &bytes.Buffer{}
-	if err := Prepare(root, "jes", strings.NewReader("\n\n"), out, publishNow); err != nil {
+	if err := Prepare(root, "jes", strings.NewReader("\n"), out, publishNow); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	return root, filepath.Join(root, "docs", "jes", "v1.0"), out
@@ -52,7 +52,7 @@ func TestPrepareStopsBeforePublishing(t *testing.T) {
 		"CHANGE  The title inside the PDF",
 		"ok      The citation has the right number, version, date, and address",
 		"make publish ID=jes",
-		"git clean -fd -- docs/jes",
+		"git clean -fd docs/jes",
 	} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("output is missing %q:\n%s", s, out.String())
@@ -71,9 +71,6 @@ func TestUndoInstructionsWork(t *testing.T) {
 	if status, _ := git(root, "status", "--porcelain"); status != "" {
 		t.Errorf("changes are left:\n%s", status)
 	}
-	if b, _ := git(root, "branch", "--list"); strings.TrimSpace(b) != "* main" {
-		t.Errorf("branches: %q", b)
-	}
 }
 
 func TestPublishTheEditedPDF(t *testing.T) {
@@ -88,7 +85,7 @@ func TestPublishTheEditedPDF(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := Publish(root, "", strings.NewReader("\nyes\nyes\n"), &out); err != nil {
+	if err := Publish(root, "", strings.NewReader("\nyes\n"), &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if got, _ := os.ReadFile(old); !bytes.Equal(got, final) {
@@ -102,20 +99,28 @@ func TestPublishTheEditedPDF(t *testing.T) {
 	if p := validate(root); p.Len() != 0 {
 		t.Errorf("problems: %+v", p.list)
 	}
+
+	// Until it is on GitHub, the PDF can still be replaced, even after a
+	// commit on a branch.
+	if _, err := git(root, "switch", "-q", "-c", "my-branch"); err != nil {
+		t.Fatal(err)
+	}
+	commitAsPrinted(t, root, out.String())
 	if status, _ := git(root, "status", "--porcelain"); status != "" {
 		t.Errorf("not everything was committed:\n%s", status)
 	}
-
-	// Until it is merged, the PDF can still be replaced.
 	if err := os.WriteFile(old, append(final, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := Publish(root, "jes", strings.NewReader("yes\nyes\n"), &out); err != nil {
+	if err := Publish(root, "jes", strings.NewReader("yes\n"), &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if p := validate(root); p.Len() != 0 {
 		t.Errorf("problems after replacing the PDF: %+v", p.list)
+	}
+	if !strings.Contains(out.String(), "git push -u origin my-branch") || !strings.Contains(out.String(), "open a pull request") {
+		t.Errorf("on a branch, the output should say to open a pull request:\n%s", out.String())
 	}
 }
 
@@ -124,7 +129,7 @@ func TestPublishAfterChangingTheDate(t *testing.T) {
 	root, folder, _ := prepared(t, nil)
 	edit(t, root, "docs/jes/metadata.yaml", "    published: 2026-12-20\n", "    published: 2027-01-05\n")
 	var out bytes.Buffer
-	if err := Publish(root, "", strings.NewReader("\nyes\nyes\n"), &out); err != nil {
+	if err := Publish(root, "", strings.NewReader("\nyes\n"), &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if _, err := os.Stat(filepath.Join(folder, "OSTERA-TS-1001-2027-JES-v1.0-en.pdf")); err != nil {
@@ -138,25 +143,19 @@ func TestPublishAfterChangingTheDate(t *testing.T) {
 func TestPublishNeedsPrepare(t *testing.T) {
 	root := publishFixture(t)
 	var out bytes.Buffer
-	if err := Publish(root, "jes", strings.NewReader("yes\nyes\n"), &out); err == nil || !strings.Contains(err.Error(), "run make prepare first") {
-		t.Errorf("on main: %v", err)
-	}
-	if _, err := git(root, "switch", "-c", "other"); err != nil {
-		t.Fatal(err)
-	}
-	if err := Publish(root, "jes", strings.NewReader("yes\nyes\n"), &out); err == nil || !strings.Contains(err.Error(), "no new version of jes is prepared") {
-		t.Errorf("on another branch: %v", err)
+	if err := Publish(root, "jes", strings.NewReader("yes\n"), &out); err == nil || !strings.Contains(err.Error(), "run make prepare first") {
+		t.Errorf("nothing prepared: %v", err)
 	}
 	root, folder, _ := prepared(t, nil)
 	name := filepath.Join(folder, "OSTERA-TS-1001-2026-JES-v1.0-en.pdf")
 	if err := os.WriteFile(name, []byte("PK a Word file"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Publish(root, "", strings.NewReader("yes\nyes\n"), &out); err == nil || !strings.Contains(err.Error(), "is not a PDF") {
+	if err := Publish(root, "", strings.NewReader("yes\n"), &out); err == nil || !strings.Contains(err.Error(), "is not a PDF") {
 		t.Errorf("not a PDF: %v", err)
 	}
 	os.Remove(name)
-	if err := Publish(root, "", strings.NewReader("yes\nyes\n"), &out); err == nil || !strings.Contains(err.Error(), "is missing") {
+	if err := Publish(root, "", strings.NewReader("yes\n"), &out); err == nil || !strings.Contains(err.Error(), "is missing") {
 		t.Errorf("no PDF: %v", err)
 	}
 }

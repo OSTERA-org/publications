@@ -414,7 +414,7 @@ func TestPublishAddsTheNextNumber(t *testing.T) {
 	sites(t, testHub, nil, srv)
 	var out bytes.Buffer
 	// Only the short name is given, so prepare finds the work item.
-	if err := prepareAndPublish(root, "", "jes\n\n\n", &out, publishNow); err != nil {
+	if err := prepareAndPublish(root, "", "jes\n\n", &out, publishNow); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "Found JSON Encryption Scheme (JES), in Working Group jss") {
@@ -437,7 +437,7 @@ func TestPublishAddsTheNextNumber(t *testing.T) {
 	item["number"] = "OSTERA TS 1005"
 	srv = wgSite(t, "jes", item, map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 	out.Reset()
-	err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n\n", &out, publishNow)
+	err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n", &out, publishNow)
 	if err == nil || !strings.Contains(out.String(), "it is not the next free number in the technical range, which is 1001; assign it first with make assign") {
 		t.Errorf("got %v:\n%s", err, out.String())
 	}

@@ -24,6 +24,8 @@ import (
 // Publishing has two steps, because the approved draft and the published
 // document are two different files: Prepare gets everything ready, the
 // Secretariat checks and finishes the PDF, and then Publish publishes it.
+// Neither of them changes anything in git: they never create a branch, add,
+// commit, or push. They only read from it, and print the commands to use.
 
 // Prepare starts the publication of one approved draft from its Working
 // Group site. Given the short name of a work item, such as jcs, or the
@@ -41,14 +43,14 @@ import (
 //     (or, when registry.yaml does not have it yet, it is the next free
 //     number in its range, and is added),
 //  3. asks for the publication date (the date in the document, which is
-//     the date it was approved) and the branch name,
+//     the date it was approved),
 //  4. downloads the PDF, checks its SHA-512 sum against the working group
-//     site, creates the branch, and saves the PDF under its published name,
+//     site, and saves it under its published name,
 //  5. writes docs/<shortname>/metadata.yaml and the number's state in
 //     registry.yaml (adding the number when it is new),
 //  6. shows what to check in the PDF, and stops.
 //
-// It commits nothing, and writes no checksums and no pages, so the PDF and
+// It writes no checksums and no pages, so the PDF and
 // metadata.yaml can still be changed. Publish does the rest. Only the PDF
 // is published. The other formats stay on the working group site.
 func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) error {
@@ -79,28 +81,18 @@ func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) e
 	say("Preparing %s, Version %s, from %s\n", plan.identifier, plan.version.Version, plan.draft.Name)
 	say("  %s\n\n", target.draftPage(plan.version.Version, plan.draft.Draft))
 
-	// 3. The publication date and the branch.
+	// 3. The publication date.
 	date := ask.text("Publication date, the date in the document, which is the date it was approved (yyyy-mm-dd)", plan.date)
 	if !validDate(date) {
 		return fmt.Errorf("%q is not a date in yyyy-mm-dd form; nothing was changed", date)
 	}
 	plan.date = date
-	branch := ask.text("Branch name", fmt.Sprintf("publish-%s-v%s", target.id, plan.version.Version))
-	if branch == "" || strings.ContainsAny(branch, " ~^:?*[\\") {
-		return fmt.Errorf("%q is not a usable branch name; nothing was changed", branch)
-	}
-
-	paths := publicationPaths(target.id)
-	if dirty, err := changedFiles(root, paths); err != nil {
+	if dirty, err := changedFiles(root, publicationPaths(target.id)); err != nil {
 		return err
 	} else if len(dirty) > 0 {
 		return fmt.Errorf("these files already have changes; commit or discard them first, and nothing was changed:\n  %s", strings.Join(dirty, "\n  "))
 	}
-	if _, err := git(root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
-		return fmt.Errorf("branch %s already exists; choose another name, and nothing was changed", branch)
-	}
-
-	// 4. The PDF, and the branch.
+	// 4. The PDF.
 	pdfURL := target.fileURL(plan.version.Version, plan.pdf.Name)
 	data, err := download(pdfURL)
 	if err != nil {
@@ -109,9 +101,6 @@ func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) e
 	sum := sha512.Sum512(data)
 	if got := hex.EncodeToString(sum[:]); got != plan.pdf.Sha512 {
 		return fmt.Errorf("%s does not match its SHA-512 sum on the working group site; nothing was changed", pdfURL)
-	}
-	if _, err := git(root, "switch", "-c", branch); err != nil {
-		return fmt.Errorf("cannot create branch %s: %v", branch, err)
 	}
 	pdfPath := filepath.Join(root, filepath.FromSlash(plan.pdfPath()))
 	if err := os.MkdirAll(filepath.Dir(pdfPath), 0o755); err != nil {
@@ -128,14 +117,14 @@ func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) e
 	}
 
 	// 6. What to check.
-	say("\nCreated the branch %s, and downloaded %s.\nIts SHA-512 sum matches. Nothing is published or committed yet.\n\n", branch, plan.pdf.Name)
+	say("\nDownloaded %s, and its SHA-512 sum matches.\nNothing is published yet.\n\n", plan.pdf.Name)
 	say("The PDF, with its published name:\n  %s\n", plan.pdfPath())
 	say("What the website will say about it:\n  %s\n\n", metadataPath(target.id))
 	printChecklist(out, reg, m, &m.Versions[len(m.Versions)-1], data)
 	say("\nTo change the PDF, edit it, or make a new one from the source document, and\nsave it over the file above. If you change anything that is on this list,\nchange it in metadata.yaml too.\n")
 	say("\nWhen the PDF is final, run:\n\n  make publish ID=%s\n", target.id)
 	say("\nTo stop instead, and undo everything:\n\n")
-	sayDiscard(root, say, target.id, branch)
+	sayUndo(root, say, target.id)
 	return nil
 }
 
@@ -143,16 +132,15 @@ func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) e
 // final. short is the short name of the document, or empty when only one is
 // prepared. It:
 //
-//  1. finds the version in metadata.yaml that main does not have,
+//  1. finds the version in metadata.yaml that is not published yet,
 //  2. checks that the PDF has its published name, and offers to rename it
 //     when it does not,
 //  3. shows what to check in the PDF again, and asks whether it is final,
 //  4. runs update, which writes the checksums and the pages, and validate,
-//  5. shows the files, and when that is confirmed, commits only the files
-//     of this publication.
+//  5. prints the git commands that put it on the website.
 //
-// It never pushes. Until the branch is merged, the PDF can still be
-// replaced, and Publish run again.
+// Until it is pushed to main on GitHub, the PDF can still be replaced, and
+// Publish run again.
 func Publish(root, short string, in io.Reader, out io.Writer) error {
 	ask := newAsker(in, out)
 	say := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
@@ -169,15 +157,6 @@ func Publish(root, short string, in io.Reader, out io.Writer) error {
 		}
 		short = target.id
 	}
-	current, err := git(root, "branch", "--show-current")
-	if err != nil {
-		return err
-	}
-	branch := strings.TrimSpace(current)
-	if branch == "main" || branch == "" {
-		return fmt.Errorf("you are not on the branch of a publication; run make prepare first, or git switch to the branch it created")
-	}
-
 	// 1. The version that is prepared.
 	doc, v, err := preparedVersion(root, short)
 	if err != nil {
@@ -225,54 +204,59 @@ func Publish(root, short string, in io.Reader, out io.Writer) error {
 		return err
 	} else if up.Len() > 0 {
 		up.Print(out)
-		return fmt.Errorf("%d problem(s) found; nothing was committed", up.Len())
+		return fmt.Errorf("%d problem(s) found; nothing is published", up.Len())
 	}
-	vp, _, err := Validate(root, mainBranch(root), false)
+	vp, _, err := Validate(root, publishedRef(root), false)
 	if err != nil {
 		return err
 	}
 	if vp.Len() > 0 {
 		say("\n")
 		vp.Print(out)
-		return fmt.Errorf("%d problem(s) found; nothing was committed", vp.Len())
+		return fmt.Errorf("%d problem(s) found; nothing is published", vp.Len())
 	}
 	say("\nWrote the checksums and the pages, and the repository is valid.\n")
 
-	// 5. Commit.
-	paths := publicationPaths(m.Shortname)
-	files, err := changedFiles(root, paths)
+	// 5. What to do next.
+	files, err := changedFiles(root, publicationPaths(m.Shortname))
 	if err != nil {
 		return err
 	}
-	if len(files) == 0 {
-		say("Everything is already committed on branch %s.\n", branch)
-	} else {
-		say("\nFiles to commit:\n")
-		for _, f := range files {
-			say("  %s\n", f)
-		}
-		say("\n")
-		if !ask.yes(fmt.Sprintf("Commit these %d files on branch %s?", len(files), branch)) {
-			say("\nNothing was committed. To undo everything:\n\n")
-			sayDiscard(root, say, m.Shortname, branch)
-			return nil
-		}
-		if _, err := git(root, append([]string{"add", "--"}, files...)...); err != nil {
-			return err
-		}
-		message := fmt.Sprintf("Publish %s, Version %s (%s)", identifier(v.Type, m.Number), v.Version, strings.ToUpper(m.Shortname))
-		if _, err := git(root, append([]string{"commit", "-q", "-m", message, "--"}, files...)...); err != nil {
-			return err
-		}
-		say("\nCommitted: %s\n", message)
-	}
+	current, _ := git(root, "branch", "--show-current")
+	branch := strings.TrimSpace(current)
 	say("\nIt is not on the website yet. Next:\n\n")
-	say("  1. git push -u %s %s, open a pull request, and merge it\n", remoteName(root), branch)
-	say("  2. upload the final PDF to the OSTERA Portal\n")
+	if len(files) > 0 {
+		say("  git add %s\n", strings.Join(gitPaths(files, m.Shortname), " "))
+		say("  git commit -m \"publish %s v%s\"\n", m.Shortname, v.Version)
+	}
+	if branch == "main" || branch == "" {
+		say("  git push %s\n", remoteName(root))
+	} else {
+		say("  git push -u %s %s\n\nThen open a pull request on GitHub, and merge it.\n", remoteName(root), branch)
+	}
+	say("\nOnce it is on main on GitHub, this version of the PDF can never change.\n\nAfter that:\n\n")
+	say("  * check %s\n", m.CanonicalURL)
+	say("  * upload the final PDF to the OSTERA Portal\n")
 	if m.WorkingGroup != "" {
-		say("  3. ask the chairs to record it with make published, for version %s of %s,\n     with the publication date, %s\n", v.Version, m.Shortname, v.Published)
+		say("  * ask the chairs to record it with make published, for version %s of %s,\n    with the publication date, %s\n", v.Version, m.Shortname, v.Published)
 	}
 	return nil
+}
+
+// gitPaths shortens a list of changed files for git add: the folder of the
+// document stands for everything in it.
+func gitPaths(files []string, short string) []string {
+	folder := docsDir + "/" + short
+	var list []string
+	for _, f := range files {
+		if strings.HasPrefix(strings.Trim(f, "\""), folder+"/") {
+			f = folder
+		}
+		if !contains(list, f) {
+			list = append(list, f)
+		}
+	}
+	return list
 }
 
 func metadataPath(short string) string { return docsDir + "/" + short + "/metadata.yaml" }
@@ -301,27 +285,29 @@ func changedFiles(root string, paths []string) ([]string, error) {
 	return files, nil
 }
 
-// mainBranch is the branch to compare with, or empty when there is none.
-func mainBranch(root string) string {
-	if _, err := git(root, "rev-parse", "--verify", "--quiet", "main"); err == nil {
-		return "main"
+// publishedRef is what is already published: main as it was on GitHub at
+// the last git pull or fetch, or else the local main, or else empty.
+func publishedRef(root string) string {
+	for _, ref := range []string{remoteName(root) + "/main", "main"} {
+		if _, err := git(root, "rev-parse", "--verify", "--quiet", ref); err == nil {
+			return ref
+		}
 	}
 	return ""
 }
 
-// sayDiscard prints how to undo a publication that is not committed. git
-// restore refuses a path that git does not know, so a new document is only
-// deleted, and only the files of this publication are touched.
-func sayDiscard(root string, say func(string, ...any), short, branch string) {
+// sayUndo prints how to undo what Prepare did. git restore refuses a path
+// that git does not know, so a new document is only deleted, and only the
+// files of this publication are touched.
+func sayUndo(root string, say func(string, ...any), short string) {
 	known, _ := git(root, append([]string{"ls-tree", "-r", "--name-only", "HEAD", "--"}, publicationPaths(short)...)...)
-	say("  git restore -- %s\n  git clean -fd -- %s\n  git switch main\n  git branch -D %s\n",
-		strings.Join(strings.Fields(known), " "), docsDir+"/"+short, branch)
+	say("  git restore %s\n  git clean -fd %s\n", strings.Join(strings.Fields(known), " "), docsDir+"/"+short)
 }
 
-// preparedVersion finds the document with a version that main does not
-// have. short limits it to one document, and may be empty.
+// preparedVersion finds the document with a version that is not published
+// yet. short limits it to one document, and may be empty.
 func preparedVersion(root, short string) (*Document, *Version, error) {
-	base := mainBranch(root)
+	base := publishedRef(root)
 	if base == "" {
 		base = "HEAD"
 	}
@@ -353,7 +339,7 @@ func preparedVersion(root, short string) (*Document, *Version, error) {
 				continue
 			}
 			if doc != nil {
-				return nil, nil, fmt.Errorf("more than one version is prepared on this branch (%s %s, and %s %s); publish one at a time",
+				return nil, nil, fmt.Errorf("more than one version is prepared (%s %s, and %s %s); publish one at a time",
 					doc.Meta.Shortname, version.Version, d.Meta.Shortname, d.Meta.Versions[j].Version)
 			}
 			doc, version = d, &d.Meta.Versions[j]
@@ -364,7 +350,7 @@ func preparedVersion(root, short string) (*Document, *Version, error) {
 		if short != "" {
 			what = "no new version of " + short
 		}
-		return nil, nil, fmt.Errorf("%s is prepared on this branch; run make prepare first", what)
+		return nil, nil, fmt.Errorf("%s is prepared; run make prepare first", what)
 	}
 	return doc, version, nil
 }

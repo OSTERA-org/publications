@@ -137,12 +137,36 @@ func publishFixture(t *testing.T) string {
 var publishNow = time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
 
 // prepareAndPublish runs both steps, as when the PDF needs no changes.
-// prepareInput answers the date and the branch.
+// prepareInput answers the date.
 func prepareAndPublish(root, address, prepareInput string, out *bytes.Buffer, now time.Time) error {
 	if err := Prepare(root, address, strings.NewReader(prepareInput), out, now); err != nil {
 		return err
 	}
-	return Publish(root, "", strings.NewReader("yes\nyes\n"), out)
+	return Publish(root, "", strings.NewReader("yes\n"), out)
+}
+
+// commitAsPrinted runs the git add and git commit that Publish printed.
+func commitAsPrinted(t *testing.T, root, output string) {
+	t.Helper()
+	ran := 0
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		var args []string
+		if rest, ok := strings.CutPrefix(line, "git add "); ok {
+			args = append([]string{"add"}, strings.Fields(rest)...)
+		} else if rest, ok := strings.CutPrefix(line, "git commit -m "); ok {
+			args = []string{"-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "-m", strings.Trim(rest, "\"")}
+		} else {
+			continue
+		}
+		if _, err := git(root, args...); err != nil {
+			t.Fatalf("%s: %v", line, err)
+		}
+		ran++
+	}
+	if ran != 2 {
+		t.Fatalf("expected git add and git commit in the output:\n%s", output)
+	}
 }
 
 func TestPublishNewDocument(t *testing.T) {
@@ -153,15 +177,22 @@ func TestPublishNewDocument(t *testing.T) {
 
 	var out bytes.Buffer
 	// The defaults for the date and the branch, and yes to the commit.
-	if err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n\n", &out, publishNow); err != nil {
+	if err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n", &out, publishNow); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	branch, _ := git(root, "branch", "--show-current")
-	if strings.TrimSpace(branch) != "publish-jes-v1.0" {
-		t.Errorf("branch is %q", branch)
+	// Nothing in git changed. The commands it prints do the rest.
+	if status, _ := git(root, "diff", "--cached", "--name-only"); status != "" {
+		t.Errorf("something was added:\n%s", status)
 	}
+	if head, _ := git(root, "log", "-1", "--format=%s"); strings.TrimSpace(head) != "assign 1001" {
+		t.Errorf("something was committed: %q", head)
+	}
+	if b, _ := git(root, "branch", "--list"); strings.TrimSpace(b) != "* main" {
+		t.Errorf("a branch was created: %q", b)
+	}
+	commitAsPrinted(t, root, out.String())
 	committed, _ := git(root, "show", "--name-only", "--format=%s", "HEAD")
-	want := "Publish OSTERA TS 1001, Version 1.0 (JES)\n\ndocs/catalog.json\ndocs/index.md\ndocs/jes/index.md\ndocs/jes/metadata.yaml\ndocs/jes/v1.0/OSTERA-TS-1001-2026-JES-v1.0-en.pdf\ndocs/jes/v1.0/SHA512SUMS\ndocs/jes/v1.0/index.md\nregistry.yaml\n"
+	want := "publish jes v1.0\n\ndocs/catalog.json\ndocs/index.md\ndocs/jes/index.md\ndocs/jes/metadata.yaml\ndocs/jes/v1.0/OSTERA-TS-1001-2026-JES-v1.0-en.pdf\ndocs/jes/v1.0/SHA512SUMS\ndocs/jes/v1.0/index.md\nregistry.yaml\n"
 	if committed != want {
 		t.Errorf("committed:\n%s\nwant:\n%s", committed, want)
 	}
@@ -187,13 +218,13 @@ func TestPublishNewDocument(t *testing.T) {
 		t.Errorf("registry.yaml does not show number 1001 as active")
 	}
 	p := validate(root)
-	if err := checkHistory(root, "main", p); err != nil {
+	if err := checkHistory(root, "HEAD~1", p); err != nil {
 		t.Fatal(err)
 	}
 	if p.Len() != 0 {
 		t.Fatalf("expected no problems, got %+v", p.list)
 	}
-	for _, s := range []string{"The front matter of the PDF must say", "Document number:   OSTERA TS 1001", "git push -u origin publish-jes-v1.0", "make published, for version 1.0 of jes", "with the publication date, 2026-12-20"} {
+	for _, s := range []string{"The front matter of the PDF must say", "Document number:   OSTERA TS 1001", "git push origin", "make published, for version 1.0 of jes", "with the publication date, 2026-12-20"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("output is missing %q:\n%s", s, out.String())
 		}
@@ -218,7 +249,7 @@ func TestPublishFromWorkingGroupWithDash(t *testing.T) {
 	defer srv.Close()
 
 	var out bytes.Buffer
-	if err := prepareAndPublish(root, srv.URL+"/stramien-taken/work-items/jes/", "\n\n", &out, publishNow); err != nil {
+	if err := prepareAndPublish(root, srv.URL+"/stramien-taken/work-items/jes/", "\n", &out, publishNow); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if meta := readText(t, root, "docs/jes/metadata.yaml"); !strings.Contains(meta, "working_group: stramien-taken\n") {
@@ -252,22 +283,20 @@ func TestPublishNewVersion(t *testing.T) {
 	srv := wgSite(t, "jcs", item, map[string][]byte{"v1.1/draft-ts-jordan-jcs-01.pdf": pdf})
 	var out bytes.Buffer
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
-	if err := prepareAndPublish(root, srv.URL+"/jss/work-items/jcs/v1.1/01/", "\nmy-branch\n", &out, now); err != nil {
+	if err := prepareAndPublish(root, srv.URL+"/jss/work-items/jcs/v1.1/01/", "\n", &out, now); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	meta := readText(t, root, "docs/jcs/metadata.yaml")
 	if !strings.Contains(meta, "  - version: \"1.0\"\n    type: TS\n    status: superseded\n") || !strings.Contains(meta, "  - version: \"1.1\"\n    type: TS\n    status: published\n    published: 2027-03-01\n") {
 		t.Errorf("metadata.yaml:\n%s", meta)
 	}
+	commitAsPrinted(t, root, out.String())
 	committed, _ := git(root, "show", "--name-only", "--format=", "HEAD")
 	if strings.Contains(committed, "registry.yaml") || !strings.Contains(committed, "docs/jcs/v1.1/OSTERA-TS-1000-2027-JCS-v1.1-en.pdf") {
 		t.Errorf("committed:\n%s", committed)
 	}
-	if b, _ := git(root, "branch", "--show-current"); strings.TrimSpace(b) != "my-branch" {
-		t.Errorf("branch is %q", b)
-	}
 	p := validate(root)
-	if err := checkHistory(root, "main", p); err != nil {
+	if err := checkHistory(root, "HEAD~1", p); err != nil {
 		t.Fatal(err)
 	}
 	if p.Len() != 0 {
@@ -319,7 +348,7 @@ func TestPublishRefused(t *testing.T) {
 			}
 			srv := wgSite(t, "jes", item, map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 			var out bytes.Buffer
-			err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/"+c.url, "\n\n", &out, c.now)
+			err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/"+c.url, "\n", &out, c.now)
 			if err == nil || !strings.Contains(out.String()+err.Error(), c.want) {
 				t.Fatalf("want an error with %q, got %v\n%s", c.want, err, out.String())
 			}
@@ -342,7 +371,7 @@ func TestPublishRefused(t *testing.T) {
 		delete(draft02(item), "editors")
 		srv := wgSite(t, "jes", item, map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 		var out bytes.Buffer
-		err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n\n", &out, publishNow)
+		err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n", &out, publishNow)
 		if err == nil || !strings.Contains(out.String()+err.Error(), "lists no authors and no editors") {
 			t.Fatalf("want only the authors error, got %v\n%s", err, out.String())
 		}
@@ -355,7 +384,7 @@ func TestPublishRefused(t *testing.T) {
 		root := publishFixture(t)
 		srv := wgSite(t, "jes", jesItem(pdf), map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": []byte("%PDF changed\n")})
 		var out bytes.Buffer
-		err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n\n", &out, publishNow)
+		err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n", &out, publishNow)
 		if err == nil || !strings.Contains(err.Error(), "does not match its SHA-512 sum") {
 			t.Fatalf("want a sum error, got %v", err)
 		}
@@ -366,21 +395,19 @@ func TestPublishRefused(t *testing.T) {
 
 	t.Run("not confirmed", func(t *testing.T) {
 		srv := wgSite(t, "jes", jesItem(pdf), map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
-		for input, want := range map[string]string{"no\n": "Nothing was published", "yes\nno\n": "Nothing was committed"} {
-			root := publishFixture(t)
-			var out bytes.Buffer
-			if err := Prepare(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("\n\n"), &out, publishNow); err != nil {
-				t.Fatal(err)
-			}
-			if err := Publish(root, "jes", strings.NewReader(input), &out); err != nil {
-				t.Fatal(err)
-			}
-			if head, _ := git(root, "log", "-1", "--format=%s"); strings.TrimSpace(head) != "assign 1001" {
-				t.Errorf("something was committed: %q", head)
-			}
-			if !strings.Contains(out.String(), want) {
-				t.Errorf("output is missing %q:\n%s", want, out.String())
-			}
+		root := publishFixture(t)
+		var out bytes.Buffer
+		if err := Prepare(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("\n"), &out, publishNow); err != nil {
+			t.Fatal(err)
+		}
+		if err := Publish(root, "jes", strings.NewReader("no\n"), &out); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "Nothing was published") {
+			t.Errorf("output:\n%s", out.String())
+		}
+		if _, err := os.Stat(filepath.Join(root, "docs", "jes", "v1.0", "SHA512SUMS")); err == nil {
+			t.Errorf("the checksums were written")
 		}
 	})
 
@@ -390,7 +417,7 @@ func TestPublishRefused(t *testing.T) {
 		item["number"] = ""
 		srv := wgSite(t, "jes", item, nil)
 		var out bytes.Buffer
-		err := Prepare(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("\n\n"), &out, publishNow)
+		err := Prepare(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("\n"), &out, publishNow)
 		if err == nil || !strings.Contains(out.String(), "assign one first with make assign ID=jes") {
 			t.Fatalf("got %v\n%s", err, out.String())
 		}

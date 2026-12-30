@@ -43,13 +43,13 @@
 // or the address of its page, such as
 // https://wg.ostera.org/jss/work-items/jcs/, or of one of its draft pages.
 // Without either, it asks for the short name. It checks that the draft is
-// ready, asks for the publication date and the branch name, creates the
-// branch, downloads the PDF and gives it its published name, writes
-// metadata.yaml and registry.yaml, and shows what to check in the PDF.
+// ready, asks for the publication date, downloads the PDF and gives it its
+// published name, writes metadata.yaml and registry.yaml, and shows what to
+// check in the PDF.
 //
-// publish finishes it, on the same branch. It shows what to check again,
-// asks whether the PDF is final, runs update and validate, and when that is
-// confirmed, commits only the files of this publication. It never pushes.
+// publish finishes it. It shows what to check again, asks whether the PDF
+// is final, and runs update and validate. Neither of them creates a branch,
+// commits, or pushes. publish prints the git commands for that.
 //
 // add-wg adds a Working Group to registry.yaml, suggesting its name from
 // wg.ostera.org. reserve and assign add the next free document number for

@@ -61,12 +61,13 @@ The commands are:
   ruleset.
 
 * **prepare [SHORTNAME | URL]** gets an approved draft from its Working
-  Group site: it creates the branch, saves the PDF with its published
-  name, writes `metadata.yaml` and `registry.yaml`, and shows what to
-  check in the PDF. It commits nothing, so the PDF can still be changed.
+  Group site: it saves the PDF with its published name, writes
+  `metadata.yaml` and `registry.yaml`, and shows what to check in the PDF,
+  which can still be changed.
 * **publish [SHORTNAME]** finishes it once the PDF is final: it shows what
-  to check again, runs **update** and **validate**, and commits only the
-  files of the publication after asking. It never pushes.
+  to check again, runs **update** and **validate**, and prints the git
+  commands to use next. Neither command creates a branch, commits, or
+  pushes.
 * **add-wg [ID]** adds a Working Group to `registry.yaml`, suggesting its
   name from the list of Working Groups on wg.ostera.org.
 * **reserve [SHORTNAME | URL]** and **assign [SHORTNAME | URL]** add the

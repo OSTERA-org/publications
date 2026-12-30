@@ -77,18 +77,19 @@ If no remote points to the repository, it stops and prints the command that adds
 
 ## Publishing a Document
 
-The approved draft and the published document are two different files, so publishing has two steps. `make prepare` gets everything ready and stops. You check the PDF, and change it or replace it if you need to. Then `make publish` publishes it.
+The approved draft and the published document are two different files, so publishing has two steps. `make prepare` gets everything ready and stops. You check the PDF, and change it or replace it if you need to. Then `make publish` finishes it.
+
+Neither of them creates a branch, commits, or pushes. That is always up to you, and `make publish` ends with the git commands to use.
 
 ### make prepare ID=short name
 
-**What it does.** It gets an approved draft from its Working Group site, and shows what to check. It commits nothing, and writes no checksums and no pages. In order, it:
+**What it does.** It gets an approved draft from its Working Group site, and shows what to check. It writes no checksums and no pages. In order, it:
 
 1. finds the work item on wg.ostera.org from its short name, reads its `registry.json`, and checks that the draft is ready: it is the latest draft of its version, the version had at least one Working Group Last Call of at least 14 days and at least one Public Review of at least 30 days, each closed and not withdrawn (shorter ones are fine too), the draft was approved on or after its release, and it has a PDF, authors or editors, a citation, and keywords. Its number must be reserved or assigned to this work item in `registry.yaml`, or be the next free number in its range, which is then added. If anything is missing, it lists it and changes nothing
 2. asks for the publication date (the date in the document, which is the date it was approved, not the day it appears on the website), suggesting the version's approved date
-3. asks for the branch name, suggesting `publish-<short name>-v<version>`
-4. downloads the PDF, checks its SHA-512 sum against the Working Group site, creates the branch, and saves the PDF with its published name, such as `OSTERA-TS-1000-2026-JCS-v1.0-en.pdf`. Only the PDF is published
-5. writes `docs/<short name>/metadata.yaml` (new, or with the new version added and the version it replaces marked `superseded`) and the number's state in `registry.yaml` (`active`)
-6. shows what the front matter of the PDF must say, what else to look for, and what it checked itself: the title inside the PDF, which browsers show on the tab, and whether the citation has the right number, version, date, and address
+3. downloads the PDF, checks its SHA-512 sum against the Working Group site, and saves the PDF with its published name, such as `OSTERA-TS-1000-2026-JCS-v1.0-en.pdf`. Only the PDF is published
+4. writes `docs/<short name>/metadata.yaml` (new, or with the new version added and the version it replaces marked `superseded`) and the number's state in `registry.yaml` (`active`)
+5. shows what the front matter of the PDF must say, what else to look for, and what it checked itself: the title inside the PDF, which browsers show on the tab, and whether the citation has the right number, version, date, and address
 
 **What to do next.** Compare the PDF with the list. To change it, edit it, or make a new one from the source document, and save it over the file. If you change something that is on the list, such as the date or the citation, change it in `metadata.yaml` too. To stop instead, run the commands it prints to undo everything.
 
@@ -96,15 +97,15 @@ The approved draft and the published document are two different files, so publis
 
 ### make publish ID=short name
 
-**What it does.** It finishes what `make prepare` started, on the same branch. It takes everything from the PDF and `metadata.yaml` as they are now. In order, it:
+**What it does.** It finishes what `make prepare` started. It takes everything from the PDF and `metadata.yaml` as they are now. In order, it:
 
 1. checks that the PDF has its published name, and offers to rename it when it does not, for example because you saved it under another name, or changed the date to another year
 2. shows the same list again, and says whether the PDF was changed after the approved draft
 3. asks whether the PDF is final. If you answer no, nothing changes, and you can run it again later
 4. does what `make update` does, and then what `make validate` does
-5. shows the files to commit, and asks whether to commit them. It commits only those files, never anything else in your copy, and never pushes
+5. prints the git commands to use next, for the branch you are on
 
-**When to use it.** When the PDF is final. Until the pull request is merged, you can still replace the PDF and run it again. After that, the PDF can never change.
+**When to use it.** When the PDF is final. Until it is on `main` on GitHub, you can still replace the PDF and run it again. After that, the PDF can never change.
 
 ## make add-wg ID=id
 

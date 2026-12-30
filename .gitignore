@@ -2,3 +2,6 @@
 /tools/pubcheck/pubcheck
 
 .DS_Store
+
+# The list of changes that make publish writes, to copy into an issue
+/changes-*.md

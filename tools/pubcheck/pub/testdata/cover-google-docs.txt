@@ -1,0 +1,98 @@
+
+                                                                       Technical Specification
+
+                      JSON Canonicalization Scheme (JCS)
+
+                                                                                            Version 1.0
+
+           Category                     Standards Track
+           Document Number              OSTERA TS 1000
+           Version                      1.0
+           Publication Date             2026-11-24
+           Working Group                JSON Signature Scheme (JSS)
+           Authors                      Anders Rundgren, Individual
+                                        Bret Jordan, Individual
+                                        Samuel Erdtman, Spotify AB
+           Obsoletes                    RFC 8785
+           Citation Format              A. Rundgren, B. Jordan, and S. Erdtman, "JSON Canonicalization Scheme
+                                        (JCS)," OSTERA, Geneva, Switzerland, OSTERA TS 1000, ver. 1.0, Nov. 24,
+                                        2026. [Online]. Available: https://pub.ostera.org/jcs/
+           Abstract                     Cryptographic operations such as hashing and signing require data to be
+                                        expressed in an invariant format so that the operations are reliably repeatable.
+                                        JSON permits many textual representations of the same data, which makes it
+                                        unsuitable for these operations without additional processing. One solution to
+                                        address this is to create a canonical representation of the data. Canonicalization
+                                        allows data to be exchanged in its original form, while the producer and the
+                                        consumer each perform cryptographic operations on a canonicalized
+                                        counterpart of the data and thus are able to obtain consistent results.
+
+                                        This document specifies the JSON Canonicalization Scheme (JCS), which
+                                        defines how to create a canonical representation of JSON data. JCS constrains
+                                        input data to the Internet JSON (I-JSON) subset, serializes JSON primitives
+                                        using the strict serialization methods defined by ECMAScript, and sorts object
+                                        properties deterministically. Because JCS builds on serialization methods that
+                                        are already widely available, it can be implemented as a post processor to
+                                        existing JSON tools, and it allows a JSON object to remain a JSON object after
+                                        it has been signed.
+
+                                        JCS was originally published as RFC 8785 and is now maintained by OSTERA.
+           Keywords                     Canonicalization, Deterministic Serialization, Digital Signatures, ECMAScript, JSON
+
+                                                                                                           1
+
+           Document Status
+           This Standards Track document is a product of OSTERA and represents the consensus of the OSTERA
+           community. This document has gone through public review and has been approved for publication by
+           OSTERA. Information about the current status of this document, any updates, and how to provide feedback
+           may be found at https://pub.ostera.org/jcs/.
+
+           Copyright
+           Copyright © 2026 OSTERA and the persons identified as the document authors. All rights reserved.
+
+           Notice
+           This document is subject to the IPR and Copyright Policy of OSTERA (hereafter called "Association"),
+           available at https://ostera.org/policies/. The Association hereby grants you the right to view, download, save,
+           share, and use this document, pursuant to the Association's IPR and Copyright Policy, provided that the
+           above copyright and this notice section are included. In addition, Members of the Association grant other
+           Members of the Association certain intellectual property rights as set forth in the Association's IPR and
+           Copyright Policy.
+
+           Elements of this document may be subject to third-party intellectual property rights, including without
+           limitation, patent, copyright, trademark, or service mark rights, and any such third party may or may not be a
+           Member of the Association. The Association takes no position regarding the validity or scope of any
+           intellectual property or other rights that might be claimed to pertain to the implementation or use of the
+           technology described in this document or the extent to which any license under such rights might or might
+           not be available; neither does it represent that it has made any effort to identify any such rights. The
+           Association is not responsible for, and shall not be held responsible in any manner for, identifying or failing to
+           identify any or all such third-party intellectual property rights. The Association makes no representation that
+           any information or list of intellectual property rights will at any time be complete, or that any patents in such a
+           list are, in fact, standard essential patents.
+
+           The Association requests that any party that believes it has patent claims or is aware of any claims of patent
+           ownership of any kind that would necessarily be infringed by implementations of this document notify the
+           Secretariat and/or President of the Association and provide an indication of its willingness to grant patent
+           licenses to such patent claims in a manner consistent with the Association's IPR and Copyright Policy. The
+           Association may include such claims on its website but disclaims any obligation to do so.
+
+           The name "OSTERA" is a trademark of the Association, the owner and developer of this document, and
+           should only be used to refer to the Association and its official outputs. Association trademarks, registered or
+           otherwise, are the property of the Association. Their use shall be governed by such policies, procedures, and
+           guidelines as shall be approved by the Association from time to time, and applicable law. All other company,
+           brand, and product names in this document may be trademarks that are the sole property of their respective
+           owners. The use of trademarks not owned by the Association shall be in accordance with applicable law and
+           such contractual requirements as may be imposed by the owners of such trademarks.
+
+           THIS DOCUMENT AND THE INFORMATION CONTAINED HEREIN ARE PROVIDED ON AN "AS IS" BASIS
+           AND THE ASSOCIATION DISCLAIMS ALL WARRANTIES EXPRESS OR IMPLIED, INCLUDING BUT NOT
+           LIMITED TO (A) ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE
+           ANY RIGHTS OF THIRD PARTIES (INCLUDING WITHOUT LIMITATION ANY INTELLECTUAL PROPERTY
+           RIGHTS INCLUDING PATENT, COPYRIGHT, TRADEMARK, OR SERVICE MARK RIGHTS); OR (B) ANY
+           IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, OR
+           NONINFRINGEMENT. IN NO EVENT WILL THE ASSOCIATION BE LIABLE FOR ANY LOSS OF PROFITS,
+           LOSS OF BUSINESS, LOSS OF USE OF DATA, INTERRUPTION OF BUSINESS, OR FOR ANY OTHER
+           DIRECT, INDIRECT, SPECIAL, EXEMPLARY, INCIDENTAL, PUNITIVE, OR CONSEQUENTIAL DAMAGES OF
+           ANY KIND, IN CONTRACT OR IN TORT, IN CONNECTION WITH THIS DOCUMENT OR THE INFORMATION
+           CONTAINED HEREIN, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH LOSS OR DAMAGE.
+
+                                                                                                           2
+

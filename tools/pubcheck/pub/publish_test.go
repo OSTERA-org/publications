@@ -91,6 +91,8 @@ func sha512Hex(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
+const jcs11Citation = `B. Jordan, "JSON Canonicalization Scheme (JCS)," OSTERA, Geneva, Switzerland, OSTERA TS 1000, ver. 1.1, Mar. 1, 2027. [Online]. Available: https://pub.ostera.org/jcs/`
+
 const jesCitation = `B. Jordan, "JSON Encryption Scheme (JES)," OSTERA, Geneva, Switzerland, OSTERA TS 1001, ver. 1.0, Dec. 20, 2026. [Online]. Available: https://pub.ostera.org/jes/`
 
 // jesItem is the registry.json of a work item that is ready to publish:
@@ -127,7 +129,11 @@ func jesItem(pdf []byte) map[string]any {
 func publishFixture(t *testing.T) string {
 	t.Helper()
 	root := gitFixture(t)
+	write(t, root, ".gitignore", "/changes-*.md\n") // as in the repository
 	edit(t, root, "registry.yaml", "    allocated: 2026-11-04\n", "    allocated: 2026-11-04\n  - number: 1001\n    shortname: jes\n    state: assigned\n    allocated: 2026-08-25\n")
+	if _, err := git(root, "-c", "user.name=t", "-c", "user.email=t@example.org", "add", ".gitignore"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := git(root, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qam", "assign 1001"); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +148,7 @@ func prepareAndPublish(root, address, prepareInput string, out *bytes.Buffer, no
 	if err := Prepare(root, address, strings.NewReader(prepareInput), out, now); err != nil {
 		return err
 	}
-	return Publish(root, "", strings.NewReader("yes\n"), out)
+	return Publish(root, "", strings.NewReader("yes\n"), out, now, false)
 }
 
 // commitAsPrinted runs the git add and git commit that Publish printed.
@@ -172,7 +178,7 @@ func commitAsPrinted(t *testing.T, root, output string) {
 func TestPublishNewDocument(t *testing.T) {
 	root := publishFixture(t)
 	write(t, root, "notes.txt", "not part of the publication\n")
-	pdf := []byte("%PDF jes 02\n")
+	pdf := jesPDF()
 	srv := wgSite(t, "jes", jesItem(pdf), map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 
 	var out bytes.Buffer
@@ -237,7 +243,7 @@ func TestPublishFromWorkingGroupWithDash(t *testing.T) {
 	if _, err := git(root, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qam", "add stramien-taken"); err != nil {
 		t.Fatal(err)
 	}
-	pdf := []byte("%PDF jes 02\n")
+	pdf := testPDF(jesTitle, strings.Replace(jesCover(), "JSON Signature Scheme (JSS)", "Stramien Taken", 1), historyPage("2026-12-20"))
 	data, err := json.Marshal(jesItem(pdf))
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +269,7 @@ func TestPublishFromWorkingGroupWithDash(t *testing.T) {
 func TestPublishNewVersion(t *testing.T) {
 	// Version 1.1 of jcs, which is already published as version 1.0.
 	root := gitFixture(t)
-	pdf := []byte("%PDF jcs 1.1\n")
+	pdf := testPDF("OSTERA TS 1000: JSON Canonicalization Scheme (JCS)", coverPage("JSON Canonicalization Scheme (JCS)", "OSTERA TS 1000", "1.1", "2027-03-01", "Bret Jordan, Individual", "", "", jcs11Citation, "JSON", "https://pub.ostera.org/jcs/"), historyPage("2027-03-01"))
 	item := map[string]any{
 		"name": "JSON Canonicalization Scheme (JCS)", "number": "OSTERA TS 1000", "type": "TS",
 		"summary": "Defines a canonical representation of JSON data.",
@@ -272,7 +278,7 @@ func TestPublishNewVersion(t *testing.T) {
 			map[string]any{"version": "1.1", "approved": map[string]any{"draft": "01", "date": "2027-03-01"}, "drafts": []any{map[string]any{
 				"draft": "01", "name": "draft-ts-jordan-jcs-01", "released": "2027-01-05",
 				"authors":       []any{map[string]any{"name": "Bret Jordan", "affiliation": "Individual"}},
-				"citation":      `B. Jordan, "JCS," OSTERA, ver. 1.1, Mar. 1, 2027.`,
+				"citation":      jcs11Citation,
 				"keywords":      []any{"JSON"},
 				"last_call":     map[string]any{"opens": "2027-01-06", "closes": "2027-01-19"},
 				"public_review": map[string]any{"opens": "2027-01-20", "closes": "2027-02-18"},
@@ -305,7 +311,7 @@ func TestPublishNewVersion(t *testing.T) {
 }
 
 func TestPublishRefused(t *testing.T) {
-	pdf := []byte("%PDF jes 02\n")
+	pdf := jesPDF()
 	cases := []struct {
 		name   string
 		change func(item map[string]any)
@@ -400,7 +406,7 @@ func TestPublishRefused(t *testing.T) {
 		if err := Prepare(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("\n"), &out, publishNow); err != nil {
 			t.Fatal(err)
 		}
-		if err := Publish(root, "jes", strings.NewReader("no\n"), &out); err != nil {
+		if err := Publish(root, "jes", strings.NewReader("no\n"), &out, publishNow, false); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(out.String(), "Nothing was published") {

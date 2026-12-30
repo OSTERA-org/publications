@@ -10,7 +10,7 @@
 //	pubcheck [-root DIR] generate
 //	pubcheck [-root DIR] checksums DIR...
 //	pubcheck [-root DIR] prepare [SHORTNAME | URL]
-//	pubcheck [-root DIR] publish [SHORTNAME]
+//	pubcheck [-root DIR] publish [-force] [SHORTNAME]
 //	pubcheck [-root DIR] add-wg [ID]
 //	pubcheck [-root DIR] reserve [SHORTNAME | URL]
 //	pubcheck [-root DIR] assign [SHORTNAME | URL]
@@ -47,8 +47,10 @@
 // published name, writes metadata.yaml and registry.yaml, and shows what to
 // check in the PDF.
 //
-// publish finishes it. It shows what to check again, asks whether the PDF
-// is final, and runs update and validate. Neither of them creates a branch,
+// publish finishes it. It checks the PDF, lists every change since the
+// approved draft, and stops when anything is wrong.
+// With -force, it only warns. Then it asks whether the PDF is final, and
+// runs update and validate. Neither of them creates a branch,
 // commits, or pushes. publish prints the git commands for that.
 //
 // add-wg adds a Working Group to registry.yaml, suggesting its name from
@@ -165,6 +167,15 @@ func run(args []string) int {
 		return 0
 
 	case "prepare", "publish":
+		pf := flag.NewFlagSet(cmd, flag.ContinueOnError)
+		force := false
+		if cmd == "publish" {
+			pf.BoolVar(&force, "force", false, "publish even when the checks of the PDF found something wrong")
+		}
+		if err := pf.Parse(rest); err != nil {
+			return 2
+		}
+		rest = pf.Args()
 		if len(rest) > 1 {
 			fmt.Fprintf(os.Stderr, "pubcheck: %s takes at most one argument, the short name of the work item, such as jcs\n", cmd)
 			return 2
@@ -177,7 +188,7 @@ func run(args []string) int {
 		if cmd == "prepare" {
 			err = pub.Prepare(root, name, os.Stdin, os.Stdout, time.Now())
 		} else {
-			err = pub.Publish(root, name, os.Stdin, os.Stdout)
+			err = pub.Publish(root, name, os.Stdin, os.Stdout, time.Now(), force)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "pubcheck:", err)
@@ -244,7 +255,7 @@ func usage() {
   pubcheck [-root DIR] generate
   pubcheck [-root DIR] checksums DIR...
   pubcheck [-root DIR] prepare [SHORTNAME | URL]
-  pubcheck [-root DIR] publish [SHORTNAME]
+  pubcheck [-root DIR] publish [-force] [SHORTNAME]
   pubcheck [-root DIR] add-wg [ID]
   pubcheck [-root DIR] reserve [SHORTNAME | URL]
   pubcheck [-root DIR] assign [SHORTNAME | URL]

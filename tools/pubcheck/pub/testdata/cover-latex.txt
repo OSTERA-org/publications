@@ -1,0 +1,37 @@
+
+                                                                                        Technical Specification
+
+                                           JSON Canonicalization Scheme (JCS)
+                                                                                            Version 1.0
+
+           Category                       Standards Track
+           Document Number                OSTERA TS 1000
+           Version                        1.0
+           Publication Date               2026-11-24
+           Working Group                  JSON Signature Scheme (JSS)
+           Authors                        Anders Rundgren, Individual
+                                          Bret Jordan, Individual
+                                          Samuel Erdtman, Spotify AB
+           Obsoletes                      RFC 8785
+           Citation Format                A. Rundgren, B. Jordan, and S. Erdtman, “JSON Canonicalization Scheme
+                                          (JCS),” OSTERA, Geneva, Switzerland, OSTERA TS 1000, ver. 1.0, Nov.
+                                          24, 2026. [Online]. Available: https://pub.ostera.org/jcs/
+           Abstract                       Cryptographic operations such as hashing and signing require data to be
+                                          expressed in an invariant format so that the operations are reliably
+                                          repeatable. Cryptographic operations such as hashing and signing require
+                                          data to be expressed in an invariant format.
+           Keywords                       Canonicalization, Deterministic Serialization, Digital Signatures,
+                                          ECMAScript, JSON
+           Document Status
+           This Standards Track document is a product of OSTERA. It may be found at https://pub.ostera.org/jcs/.
+           Copyright
+           Copyright © 2026 OSTERA and the persons identified as the document authors.
+
+                                                           1
+
+           Revision History
+
+             • 2026-11-24 - Republication
+
+                                                           2
+

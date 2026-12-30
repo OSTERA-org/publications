@@ -14,7 +14,8 @@ PUBCHECK := go run -C tools/pubcheck .
 # comparison. FORCE=1 shows the history problems as warnings instead of
 # errors, for a deliberate exception; it is refused in GitHub Actions, so
 # such a change is merged by someone on the bypass list of the main branch
-# ruleset.
+# ruleset. For make publish, FORCE=1 publishes a document even when the
+# checks of its PDF found something wrong.
 REPO := github.com/OSTERA-org/publications
 REMOTE ?= $(shell git remote -v 2>/dev/null | awk -v repo="$(REPO)" '$$3 == "(fetch)" { u = tolower($$2); sub(/\.git$$/, "", u); sub(/github\.com:/, "github.com/", u); if (u ~ ("[/:@]" tolower(repo) "$$") || u ~ ("^" tolower(repo) "$$")) { print $$1; exit } }')
 BASE ?= $(REMOTE)/main
@@ -50,8 +51,8 @@ endif
 prepare: ## Get an approved draft ready to publish, and show what to check in the PDF (ID=jcs is optional)
 	@$(PUBCHECK) prepare $(or $(ID),$(URL))
 
-publish: ## Publish the document that make prepare got ready, once its PDF is final (ID=jcs is optional)
-	@$(PUBCHECK) publish $(or $(ID),$(URL))
+publish: ## Publish the document that make prepare got ready, once its PDF passes every check (ID=jcs is optional)
+	@$(PUBCHECK) publish $(if $(FORCE),-force) $(or $(ID),$(URL))
 
 add-wg: ## Add a Working Group to registry.yaml (ID=jss is optional)
 	@$(PUBCHECK) add-wg $(ID)

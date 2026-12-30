@@ -409,7 +409,7 @@ func TestPublishAddsTheNextNumber(t *testing.T) {
 	// The Secretariat gave the chairs number 1001 but did not record it:
 	// prepare adds it, because it is the next free number.
 	root := gitFixture(t)
-	pdf := []byte("%PDF jes 02\n")
+	pdf := jesPDF()
 	srv := wgSite(t, "jes", jesItem(pdf), map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 	sites(t, testHub, nil, srv)
 	var out bytes.Buffer

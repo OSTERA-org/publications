@@ -1,0 +1,45 @@
+
+                                                                                           Technical Specification
+
+           JSON Canonicalization Scheme (JCS)
+
+           Version 1.0
+
+            Category       Standards Track
+
+            Version        1.0
+
+            Document
+                           OSTERA TS 1000
+            Number
+
+            Publication
+                           2026-11-24
+            Date
+
+            Working
+                           JSON Signature Scheme (JSS)
+            Group
+
+                           Anders Rundgren, Individual
+            Authors        Bret Jordan, Individual
+                           Samuel Erdtman, Spotify AB
+
+            Obsoletes      RFC 8785
+
+                           A. Rundgren, B. Jordan, and S. Erdtman, “JSON Canonicalization Scheme (JCS),”
+            Citation
+                           OSTERA, Geneva, Switzerland, OSTERA TS 1000, ver. 1.0, Nov. 24, 2026. [Online].
+            Format
+                           Available: https://pub.ostera.org/jcs/
+
+            Abstract       Cryptographic operations such as hashing.
+
+            Keywords       Canonicalization, Deterministic Serialization, Digital Signatures, ECMAScript, JSON
+
+           Document Status
+
+           May be found at https://pub.ostera.org/jcs/.
+
+           Copyright © 2026 OSTERA and the persons
+

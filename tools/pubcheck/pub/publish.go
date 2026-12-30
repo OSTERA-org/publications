@@ -120,7 +120,7 @@ func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) e
 	say("\nDownloaded %s, and its SHA-512 sum matches.\nNothing is published yet.\n\n", plan.pdf.Name)
 	say("The PDF, with its published name:\n  %s\n", plan.pdfPath())
 	say("What the website will say about it:\n  %s\n\n", metadataPath(target.id))
-	printChecklist(out, reg, m, &m.Versions[len(m.Versions)-1], data)
+	printChecklist(out, reg, m, &m.Versions[len(m.Versions)-1], data, now)
 	say("\nTo change the PDF, edit it, or make a new one from the source document, and\nsave it over the file above. If you change anything that is on this list,\nchange it in metadata.yaml too.\n")
 	say("\nWhen the PDF is final, run:\n\n  make publish ID=%s\n", target.id)
 	say("\nTo stop instead, and undo everything:\n\n")
@@ -135,13 +135,15 @@ func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) e
 //  1. finds the version in metadata.yaml that is not published yet,
 //  2. checks that the PDF has its published name, and offers to rename it
 //     when it does not,
-//  3. shows what to check in the PDF again, and asks whether it is final,
+//  3. checks the PDF, lists every change since the approved draft, and
+//     stops when anything is wrong, unless force is set; then asks whether
+//     the PDF is final,
 //  4. runs update, which writes the checksums and the pages, and validate,
 //  5. prints the git commands that put it on the website.
 //
 // Until it is pushed to main on GitHub, the PDF can still be replaced, and
 // Publish run again.
-func Publish(root, short string, in io.Reader, out io.Writer) error {
+func Publish(root, short string, in io.Reader, out io.Writer, now time.Time, force bool) error {
 	ask := newAsker(in, out)
 	say := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
 
@@ -190,11 +192,35 @@ func Publish(root, short string, in io.Reader, out io.Writer) error {
 	}
 
 	// 3. Is it final?
-	say("The PDF:\n  %s\n", path)
-	say("  %s\n\n", comparedWithDraft(m, v, data))
-	printChecklist(out, reg, m, v, data)
+	say("The PDF:\n  %s\n\n", path)
+	question := "Is the PDF final"
+	n := printChecklist(out, reg, m, v, data, now)
 	say("\n")
-	if !ask.yes("Is the PDF final, and does it match this list?") {
+	changes, err := showChanges(root, out, m, v, data)
+	if err != nil {
+		return err
+	}
+	switch {
+	case changes == 1:
+		question += ", and is this 1 change right?"
+	case changes > 1:
+		question += fmt.Sprintf(", and are these %d changes right?", changes)
+	default:
+		question += "?"
+	}
+	if n > 0 {
+		what := "1 thing is"
+		if n > 1 {
+			what = fmt.Sprintf("%d things are", n)
+		}
+		if !force {
+			say("\n%s marked CHANGE, so this document cannot be published yet.\nFix the PDF or metadata.yaml, and run make publish again.\n", what)
+			return fmt.Errorf("%s marked CHANGE; nothing was published", what)
+		}
+		question = "FORCE: " + what + " marked CHANGE. Publish it anyway?"
+	}
+	say("\n")
+	if !ask.yes(question) {
 		say("\nNothing was published. Change the PDF or metadata.yaml, and run make publish again.\n")
 		return nil
 	}
@@ -353,40 +379,6 @@ func preparedVersion(root, short string) (*Document, *Version, error) {
 		return nil, nil, fmt.Errorf("%s is prepared; run make prepare first", what)
 	}
 	return doc, version, nil
-}
-
-// comparedWithDraft says whether the PDF is still the approved draft.
-func comparedWithDraft(m *Metadata, v *Version, data []byte) string {
-	const unknown = "(It could not be compared with the approved draft.)"
-	if m.WorkingGroup == "" {
-		return "(It does not come from a Working Group site.)"
-	}
-	t := workItemURL{site: lookupSiteURL, wg: m.WorkingGroup, id: m.Shortname}
-	body, err := downloadWith(lookupClient, t.registryURL())
-	if err != nil {
-		return unknown
-	}
-	var item *wgItem
-	if err := json.Unmarshal(body, &item); err != nil || item == nil {
-		return unknown
-	}
-	for _, x := range item.Versions {
-		if x.Version != v.Version || len(x.Drafts) == 0 {
-			continue
-		}
-		d := x.Drafts[len(x.Drafts)-1]
-		for _, f := range d.Files {
-			if f.Folder || !strings.EqualFold(f.Format, "pdf") {
-				continue
-			}
-			sum := sha512.Sum512(data)
-			if hex.EncodeToString(sum[:]) == f.Sha512 {
-				return "(It is exactly the same file as " + f.Name + ".)"
-			}
-			return "(It was changed after " + f.Name + ".)"
-		}
-	}
-	return unknown
 }
 
 // ------------------------------------------------------------------------

@@ -62,10 +62,12 @@ The commands are:
 
 * **prepare [SHORTNAME | URL]** gets an approved draft from its Working
   Group site: it saves the PDF with its published name, writes
-  `metadata.yaml` and `registry.yaml`, and shows what to check in the PDF,
-  which can still be changed.
-* **publish [SHORTNAME]** finishes it once the PDF is final: it shows what
-  to check again, runs **update** and **validate**, and prints the git
+  `metadata.yaml` and `registry.yaml`, and checks the PDF, which can still
+  be changed.
+* **publish [-force] [SHORTNAME]** finishes it once the PDF is final: it
+  checks the PDF again, lists every change since the approved draft, also
+  in `changes-<short name>-v<version>.md`, which git ignores, and stops
+  when anything is wrong, unless `-force` is given. Then it runs **update** and **validate**, and prints the git
   commands to use next. Neither command creates a branch, commits, or
   pushes.
 * **add-wg [ID]** adds a Working Group to `registry.yaml`, suggesting its

@@ -89,7 +89,7 @@ Neither of them creates a branch, commits, or pushes. That is always up to you, 
 2. asks for the publication date (the date in the document, which is the date it was approved, not the day it appears on the website), suggesting the version's approved date
 3. downloads the PDF, checks its SHA-512 sum against the Working Group site, and saves the PDF with its published name, such as `OSTERA-TS-1000-2026-JCS-v1.0-en.pdf`. Only the PDF is published
 4. writes `docs/<short name>/metadata.yaml` (new, or with the new version added and the version it replaces marked `superseded`) and the number's state in `registry.yaml` (`active`)
-5. shows what the front matter of the PDF must say, what else to look for, and what it checked itself: the title inside the PDF, which browsers show on the tab, and whether the citation has the right number, version, date, and address
+5. shows what the front matter of the PDF must say, and checks the PDF (see [What Is Checked](#what-is-checked))
 
 **What to do next.** Compare the PDF with the list. To change it, edit it, or make a new one from the source document, and save it over the file. If you change something that is on the list, such as the date or the citation, change it in `metadata.yaml` too. To stop instead, run the commands it prints to undo everything.
 
@@ -100,12 +100,58 @@ Neither of them creates a branch, commits, or pushes. That is always up to you, 
 **What it does.** It finishes what `make prepare` started. It takes everything from the PDF and `metadata.yaml` as they are now. In order, it:
 
 1. checks that the PDF has its published name, and offers to rename it when it does not, for example because you saved it under another name, or changed the date to another year
-2. shows the same list again, and says whether the PDF was changed after the approved draft
-3. asks whether the PDF is final. If you answer no, nothing changes, and you can run it again later
+2. checks the PDF again, and lists every change since the approved draft (see [What Changed Since the Approved Draft](#what-changed-since-the-approved-draft)). If anything is marked `CHANGE`, it stops there, and does not offer to publish
+3. asks whether the PDF is final, and whether the changes are right. If you answer no, nothing changes, and you can run it again later
 4. does what `make update` does, and then what `make validate` does
 5. prints the git commands to use next, for the branch you are on
 
 **When to use it.** When the PDF is final. Until it is on `main` on GitHub, you can still replace the PDF and run it again. After that, the PDF can never change.
+
+**Options.** `make publish ID=jcs FORCE=1` publishes the document even when something is marked `CHANGE`. It still asks first. Use it only when what the tool found is right as it is.
+
+### What Is Checked
+
+The PDF is read by pubcheck itself, so nothing else needs to be installed. It reads the PDFs of Google Docs, Word, and LaTeX, but not a scanned document, or one with a password. Each check gives one of these:
+
+| Mark | Meaning |
+| --- | --- |
+| `ok` | It is right |
+| `LOOK` | It may be right, so a person needs to decide. It does not stop the publication |
+| `CHANGE` | It is wrong. `make publish` stops until it is fixed |
+
+| Check | What is marked `CHANGE` |
+| --- | --- |
+| Title inside the PDF | It is empty, or does not have the title or number. Browsers show it on the tab |
+| Cover page | The title, document type, or version at the top is wrong. In the table, the category, number, version, date, Working Group, authors, editors, updated or obsoleted documents, citation, or keywords do not match `metadata.yaml`, are missing, or are extra. The table must have a Version row |
+| Citation | It does not have the right title, authors, number, version, date, or address |
+| Publication date | It is in the future |
+| Copyright | The year is not this year, from the clock of the computer, or there is no copyright line |
+| Document Status | It does not have the permanent address, or has the wrong category |
+| Revision history | It does not have the publication date |
+| Draft file name | A name such as `draft-ts-jordan-jcs-01` is anywhere in the document |
+| Draft wording | The word draft is on the cover page, or at the top or bottom of a page, or the text says "this draft", "working draft", or a number such as "draft 02". Any other use is `LOOK`. Drafts of other organizations, such as an Internet-Draft, are fine |
+| Document numbers | This document has another type, or a version that does not exist. Another OSTERA document, or an earlier version, is `LOOK` |
+| Leftovers | Template text in square brackets, TBD, TODO, FIXME, or a broken reference |
+| Table of contents | A heading, figure, or table is not on the page it gives |
+| Links | A link goes to Google Docs, a redirect, a private file, or a draft |
+| Comments | Comments, highlights, or other marks are left in the PDF |
+
+Page numbers in the results count from the first page of the file, as PDF viewers do.
+
+### What Changed Since the Approved Draft
+
+`make publish` downloads the approved draft from the Working Group site, which is the same draft that `make prepare` started from, checks its SHA-512 sum, and compares it with the final PDF. It lists:
+
+* every word that was added or removed, with its page and the text just before it
+* a new title inside the PDF, or another number of pages
+* web links and pictures that were added, removed, or replaced
+* pages with the same text, but another layout or size
+
+Text that only moved to another line or page, and page numbers, are not listed as changed words. Colors are not compared, and neither is the layout of a page whose text changed, so look at those pages yourself.
+
+The list is also written to `changes-<short name>-v<version>.md`, at the root of the repository, to copy into an issue on GitHub. It has the name and SHA-512 sum of the final PDF, so that it is clear which file it is about. Git ignores this file, so it is never published, and you can delete it at any time. Each `make publish` writes it again.
+
+If more than 100 words changed, it says that this may need a new draft and a new approval. If the draft cannot be downloaded, it is marked `LOOK`, and you need to compare the files yourself. Neither one stops the publication.
 
 ## make add-wg ID=id
 

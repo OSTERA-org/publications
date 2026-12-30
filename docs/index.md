@@ -15,7 +15,11 @@ hero_buttons:
 
 ## Documents by Working Group
 
-No documents have been published yet.
+### [JSON Signature Scheme (JSS)](https://wg.ostera.org/jss/)
+
+| Document | Identifier | Latest Version |
+| --- | --- | --- |
+| [JSON Canonicalization Scheme (JCS)](/jcs/) | OSTERA TS 1000 | [Version 1.0](/jcs/v1.0/) (2026-11-24) |
 
 <!-- END GENERATED documents -->
 

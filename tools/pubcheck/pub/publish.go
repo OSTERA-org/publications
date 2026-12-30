@@ -5,6 +5,7 @@ package pub
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
@@ -20,34 +21,37 @@ import (
 	"time"
 )
 
-// Publish publishes one approved draft from its Working Group site. Given
-// the short name of a work item, such as jcs, or the address of its page,
-// such as https://wg.ostera.org/jss/work-items/jcs/, or of one of its
-// draft pages, such as https://wg.ostera.org/jss/work-items/jcs/v1.0/02/,
-// or nothing, in which case it asks for the short name, it:
+// Publishing has two steps, because the approved draft and the published
+// document are two different files: Prepare gets everything ready, the
+// Secretariat checks and finishes the PDF, and then Publish publishes it.
+
+// Prepare starts the publication of one approved draft from its Working
+// Group site. Given the short name of a work item, such as jcs, or the
+// address of its page, such as https://wg.ostera.org/jss/work-items/jcs/,
+// or of one of its draft pages, such as
+// https://wg.ostera.org/jss/work-items/jcs/v1.0/02/, or nothing, in which
+// case it asks for the short name, it:
 //
 //  1. finds the work item on wg.ostera.org, and reads its registry.json,
 //  2. checks that the draft is ready: it is the latest draft of its
 //     version, the version had a Working Group Last Call of at least 14 days
 //     and a Public Review of at least 30 days, each closed and not
-//     withdrawn, the working group approved it on or after its release,
-//     and its number is reserved or assigned to this work item in
-//     registry.yaml (or, when registry.yaml does not have it yet, it is the
-//     next free number in its range, and is added),
+//     withdrawn, the draft was approved on or after its release, and its
+//     number is reserved or assigned to this work item in registry.yaml
+//     (or, when registry.yaml does not have it yet, it is the next free
+//     number in its range, and is added),
 //  3. asks for the publication date (the date in the document, which is
-//     the last time the Working Group approved it, suggesting the version's
-//     approved date) and the branch name,
-//  4. creates the branch, downloads the PDF, and checks its SHA-512 sum
-//     against the working group site,
+//     the date it was approved) and the branch name,
+//  4. downloads the PDF, checks its SHA-512 sum against the working group
+//     site, creates the branch, and saves the PDF under its published name,
 //  5. writes docs/<shortname>/metadata.yaml and the number's state in
-//     registry.yaml (adding the number when it is new), and runs update
-//     and validate,
-//  6. shows a summary, and when it is confirmed, commits only the files of
-//     this publication.
+//     registry.yaml (adding the number when it is new),
+//  6. shows what to check in the PDF, and stops.
 //
-// Only the PDF is published. The other formats stay on the working group
-// site.
-func Publish(root, address string, in io.Reader, out io.Writer, now time.Time) error {
+// It commits nothing, and writes no checksums and no pages, so the PDF and
+// metadata.yaml can still be changed. Publish does the rest. Only the PDF
+// is published. The other formats stay on the working group site.
+func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) error {
 	ask := newAsker(in, out)
 	say := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
 
@@ -72,12 +76,12 @@ func Publish(root, address string, in io.Reader, out io.Writer, now time.Time) e
 		return fmt.Errorf("%d problem(s) found; nothing was changed", p.Len())
 	}
 
-	say("Publishing %s, Version %s, from %s\n", plan.identifier, plan.version.Version, plan.draft.Name)
+	say("Preparing %s, Version %s, from %s\n", plan.identifier, plan.version.Version, plan.draft.Name)
 	say("  %s\n\n", target.draftPage(plan.version.Version, plan.draft.Draft))
 
 	// 3. The publication date and the branch.
-	date := ask.text("Publication date, the date in the document, which is the last time the Working Group approved it (yyyy-mm-dd)", plan.date)
-	if !dateRE.MatchString(date) {
+	date := ask.text("Publication date, the date in the document, which is the date it was approved (yyyy-mm-dd)", plan.date)
+	if !validDate(date) {
 		return fmt.Errorf("%q is not a date in yyyy-mm-dd form; nothing was changed", date)
 	}
 	plan.date = date
@@ -86,24 +90,17 @@ func Publish(root, address string, in io.Reader, out io.Writer, now time.Time) e
 		return fmt.Errorf("%q is not a usable branch name; nothing was changed", branch)
 	}
 
-	paths := plan.paths()
-	if dirty, err := git(root, append([]string{"status", "--porcelain", "--untracked-files=all", "--"}, paths...)...); err != nil {
+	paths := publicationPaths(target.id)
+	if dirty, err := changedFiles(root, paths); err != nil {
 		return err
-	} else if strings.TrimSpace(dirty) != "" {
-		return fmt.Errorf("these files already have changes; commit or discard them first, and nothing was changed:\n%s", dirty)
+	} else if len(dirty) > 0 {
+		return fmt.Errorf("these files already have changes; commit or discard them first, and nothing was changed:\n  %s", strings.Join(dirty, "\n  "))
 	}
 	if _, err := git(root, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 		return fmt.Errorf("branch %s already exists; choose another name, and nothing was changed", branch)
 	}
 
-	// 4. The branch, and the PDF.
-	if _, err := git(root, "switch", "-c", branch); err != nil {
-		return fmt.Errorf("cannot create branch %s: %v", branch, err)
-	}
-	say("created branch %s\n", branch)
-	if err := plan.apply(root); err != nil {
-		return err
-	}
+	// 4. The PDF, and the branch.
 	pdfURL := target.fileURL(plan.version.Version, plan.pdf.Name)
 	data, err := download(pdfURL)
 	if err != nil {
@@ -111,7 +108,10 @@ func Publish(root, address string, in io.Reader, out io.Writer, now time.Time) e
 	}
 	sum := sha512.Sum512(data)
 	if got := hex.EncodeToString(sum[:]); got != plan.pdf.Sha512 {
-		return fmt.Errorf("%s does not match its SHA-512 sum on the working group site; nothing was committed", pdfURL)
+		return fmt.Errorf("%s does not match its SHA-512 sum on the working group site; nothing was changed", pdfURL)
+	}
+	if _, err := git(root, "switch", "-c", branch); err != nil {
+		return fmt.Errorf("cannot create branch %s: %v", branch, err)
 	}
 	pdfPath := filepath.Join(root, filepath.FromSlash(plan.pdfPath()))
 	if err := os.MkdirAll(filepath.Dir(pdfPath), 0o755); err != nil {
@@ -120,31 +120,176 @@ func Publish(root, address string, in io.Reader, out io.Writer, now time.Time) e
 	if err := os.WriteFile(pdfPath, data, 0o644); err != nil {
 		return err
 	}
-	say("downloaded %s, and its SHA-512 sum matches\n", plan.pdf.Name)
 
-	// 5. Metadata, registry, pages, and validation.
+	// 5. Metadata, and registry.
+	m := plan.metadata()
 	if err := plan.write(root); err != nil {
 		return err
 	}
+
+	// 6. What to check.
+	say("\nCreated the branch %s, and downloaded %s.\nIts SHA-512 sum matches. Nothing is published or committed yet.\n\n", branch, plan.pdf.Name)
+	say("The PDF, with its published name:\n  %s\n", plan.pdfPath())
+	say("What the website will say about it:\n  %s\n\n", metadataPath(target.id))
+	printChecklist(out, reg, m, &m.Versions[len(m.Versions)-1], data)
+	say("\nTo change the PDF, edit it, or make a new one from the source document, and\nsave it over the file above. If you change anything that is on this list,\nchange it in metadata.yaml too.\n")
+	say("\nWhen the PDF is final, run:\n\n  make publish ID=%s\n", target.id)
+	say("\nTo stop instead, and undo everything:\n\n")
+	sayDiscard(root, say, target.id, branch)
+	return nil
+}
+
+// Publish finishes a publication that Prepare started, once the PDF is
+// final. short is the short name of the document, or empty when only one is
+// prepared. It:
+//
+//  1. finds the version in metadata.yaml that main does not have,
+//  2. checks that the PDF has its published name, and offers to rename it
+//     when it does not,
+//  3. shows what to check in the PDF again, and asks whether it is final,
+//  4. runs update, which writes the checksums and the pages, and validate,
+//  5. shows the files, and when that is confirmed, commits only the files
+//     of this publication.
+//
+// It never pushes. Until the branch is merged, the PDF can still be
+// replaced, and Publish run again.
+func Publish(root, short string, in io.Reader, out io.Writer) error {
+	ask := newAsker(in, out)
+	say := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
+
+	p := &Problems{}
+	reg := loadRegistry(root, p)
+	if reg == nil {
+		return fmt.Errorf("cannot read registry.yaml: fix it first")
+	}
+	if short = strings.TrimSpace(short); strings.Contains(short, "/") {
+		target, err := parseWorkItemURL(short)
+		if err != nil {
+			return err
+		}
+		short = target.id
+	}
+	current, err := git(root, "branch", "--show-current")
+	if err != nil {
+		return err
+	}
+	branch := strings.TrimSpace(current)
+	if branch == "main" || branch == "" {
+		return fmt.Errorf("you are not on the branch of a publication; run make prepare first, or git switch to the branch it created")
+	}
+
+	// 1. The version that is prepared.
+	doc, v, err := preparedVersion(root, short)
+	if err != nil {
+		return err
+	}
+	m := doc.Meta
+	say("Publishing %s, Version %s\n\n", identifier(v.Type, m.Number), v.Version)
+
+	// 2. The PDF, under its published name.
+	folder := doc.Dir + "/" + versionDir(v.Version)
+	name := artifactName(m, v, "", 0, m.AuthoritativeLanguage, "pdf")
+	path := folder + "/" + name
+	data, ok := readFile(root, path)
+	if !ok {
+		others, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(folder), "*.[pP][dD][fF]"))
+		if len(others) != 1 {
+			return fmt.Errorf("%s is missing; save the final PDF there", path)
+		}
+		say("The PDF in %s is called\n  %s\nbut its published name is\n  %s\n", folder, filepath.Base(others[0]), name)
+		if !ask.yesDefault("Rename it?", true) {
+			return fmt.Errorf("the PDF must have its published name; nothing was published")
+		}
+		if err := os.Rename(others[0], filepath.Join(root, filepath.FromSlash(path))); err != nil {
+			return err
+		}
+		say("\n")
+		data, _ = readFile(root, path)
+	}
+	if !bytes.HasPrefix(data, []byte("%PDF")) {
+		return fmt.Errorf("%s is not a PDF", path)
+	}
+
+	// 3. Is it final?
+	say("The PDF:\n  %s\n", path)
+	say("  %s\n\n", comparedWithDraft(m, v, data))
+	printChecklist(out, reg, m, v, data)
+	say("\n")
+	if !ask.yes("Is the PDF final, and does it match this list?") {
+		say("\nNothing was published. Change the PDF or metadata.yaml, and run make publish again.\n")
+		return nil
+	}
+
+	// 4. The checksums, the pages, and validation.
 	if _, up, err := Update(root); err != nil {
 		return err
 	} else if up.Len() > 0 {
 		up.Print(out)
-		return fmt.Errorf("update found %d problem(s); nothing was committed", up.Len())
+		return fmt.Errorf("%d problem(s) found; nothing was committed", up.Len())
 	}
-	base := ""
-	if _, err := git(root, "rev-parse", "--verify", "--quiet", "main"); err == nil {
-		base = "main"
-	}
-	vp, _, err := Validate(root, base, false)
+	vp, _, err := Validate(root, mainBranch(root), false)
 	if err != nil {
 		return err
 	}
+	if vp.Len() > 0 {
+		say("\n")
+		vp.Print(out)
+		return fmt.Errorf("%d problem(s) found; nothing was committed", vp.Len())
+	}
+	say("\nWrote the checksums and the pages, and the repository is valid.\n")
 
-	// 6. Summary, and commit.
+	// 5. Commit.
+	paths := publicationPaths(m.Shortname)
+	files, err := changedFiles(root, paths)
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		say("Everything is already committed on branch %s.\n", branch)
+	} else {
+		say("\nFiles to commit:\n")
+		for _, f := range files {
+			say("  %s\n", f)
+		}
+		say("\n")
+		if !ask.yes(fmt.Sprintf("Commit these %d files on branch %s?", len(files), branch)) {
+			say("\nNothing was committed. To undo everything:\n\n")
+			sayDiscard(root, say, m.Shortname, branch)
+			return nil
+		}
+		if _, err := git(root, append([]string{"add", "--"}, files...)...); err != nil {
+			return err
+		}
+		message := fmt.Sprintf("Publish %s, Version %s (%s)", identifier(v.Type, m.Number), v.Version, strings.ToUpper(m.Shortname))
+		if _, err := git(root, append([]string{"commit", "-q", "-m", message, "--"}, files...)...); err != nil {
+			return err
+		}
+		say("\nCommitted: %s\n", message)
+	}
+	say("\nIt is not on the website yet. Next:\n\n")
+	say("  1. git push -u %s %s, open a pull request, and merge it\n", remoteName(root), branch)
+	say("  2. upload the final PDF to the OSTERA Portal\n")
+	if m.WorkingGroup != "" {
+		say("  3. ask the chairs to record it with make published, for version %s of %s,\n     with the publication date, %s\n", v.Version, m.Shortname, v.Published)
+	}
+	return nil
+}
+
+func metadataPath(short string) string { return docsDir + "/" + short + "/metadata.yaml" }
+
+// publicationPaths are the files and folders a publication may change.
+// Before it starts, none of them may have changes; afterward, the changed
+// ones are exactly what it commits.
+func publicationPaths(short string) []string {
+	return []string{"registry.yaml", docsDir + "/" + short, docsDir + "/catalog.json", docsDir + "/index.md", docsDir + "/about.md"}
+}
+
+// changedFiles lists the files under paths with changes that are not
+// committed, including new files.
+func changedFiles(root string, paths []string) ([]string, error) {
 	changed, err := git(root, append([]string{"status", "--porcelain", "--untracked-files=all", "--"}, paths...)...)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var files []string
 	for _, line := range strings.Split(strings.TrimRight(changed, "\n"), "\n") {
@@ -153,31 +298,109 @@ func Publish(root, address string, in io.Reader, out io.Writer, now time.Time) e
 		}
 	}
 	sort.Strings(files)
-	say("\n%s", plan.summary(files))
-	if vp.Len() > 0 {
-		say("\nvalidate found problems:\n")
-		vp.Print(out)
-		return fmt.Errorf("%d problem(s) found; nothing was committed, and the changes are on branch %s", vp.Len(), branch)
+	return files, nil
+}
+
+// mainBranch is the branch to compare with, or empty when there is none.
+func mainBranch(root string) string {
+	if _, err := git(root, "rev-parse", "--verify", "--quiet", "main"); err == nil {
+		return "main"
 	}
-	say("\nvalidate: the repository is valid\n\n")
-	if !ask.yes(fmt.Sprintf("Commit these %d files on branch %s?", len(files), branch)) {
-		say("\nNothing was committed. The changes are on branch %s. To discard them:\n\n", branch)
-		say("  git restore -- %s\n  git clean -f -- %s\n  git switch main\n  git branch -D %s\n", strings.Join(paths, " "), strings.Join(paths, " "), branch)
-		return nil
+	return ""
+}
+
+// sayDiscard prints how to undo a publication that is not committed. git
+// restore refuses a path that git does not know, so a new document is only
+// deleted, and only the files of this publication are touched.
+func sayDiscard(root string, say func(string, ...any), short, branch string) {
+	known, _ := git(root, append([]string{"ls-tree", "-r", "--name-only", "HEAD", "--"}, publicationPaths(short)...)...)
+	say("  git restore -- %s\n  git clean -fd -- %s\n  git switch main\n  git branch -D %s\n",
+		strings.Join(strings.Fields(known), " "), docsDir+"/"+short, branch)
+}
+
+// preparedVersion finds the document with a version that main does not
+// have. short limits it to one document, and may be empty.
+func preparedVersion(root, short string) (*Document, *Version, error) {
+	base := mainBranch(root)
+	if base == "" {
+		base = "HEAD"
 	}
-	if _, err := git(root, append([]string{"add", "--"}, files...)...); err != nil {
-		return err
+	p := &Problems{}
+	docs := loadDocuments(root, p)
+	if p.Len() > 0 {
+		var b strings.Builder
+		p.Print(&b)
+		return nil, nil, fmt.Errorf("metadata.yaml has problems; fix them first:\n%s", b.String())
 	}
-	message := fmt.Sprintf("Publish %s, Version %s (%s)", plan.identifier, plan.version.Version, strings.ToUpper(target.id))
-	if _, err := git(root, append([]string{"commit", "-q", "-m", message, "--"}, files...)...); err != nil {
-		return err
+	var doc *Document
+	var version *Version
+	for i := range docs {
+		d := &docs[i]
+		if d.Meta == nil || (short != "" && d.Meta.Shortname != short) {
+			continue
+		}
+		had := map[string]bool{}
+		path := metadataPath(d.Meta.Shortname)
+		if data, ok := gitShow(root, base, path); ok {
+			if old := parseMetadata(path, data, &Problems{}); old != nil {
+				for _, v := range old.Versions {
+					had[v.Version] = true
+				}
+			}
+		}
+		for j := range d.Meta.Versions {
+			if had[d.Meta.Versions[j].Version] {
+				continue
+			}
+			if doc != nil {
+				return nil, nil, fmt.Errorf("more than one version is prepared on this branch (%s %s, and %s %s); publish one at a time",
+					doc.Meta.Shortname, version.Version, d.Meta.Shortname, d.Meta.Versions[j].Version)
+			}
+			doc, version = d, &d.Meta.Versions[j]
+		}
 	}
-	say("\ncommitted on branch %s: %s\n\n", branch, message)
-	say("Next:\n")
-	say("  1. git push -u %s %s, and open a pull request\n", remoteName(root), branch)
-	say("  2. after it is merged, ask the chairs of the Working Group to record it with\n")
-	say("     make published, for version %s of %s, published %s\n", plan.version.Version, target.id, plan.date)
-	return nil
+	if doc == nil {
+		what := "nothing"
+		if short != "" {
+			what = "no new version of " + short
+		}
+		return nil, nil, fmt.Errorf("%s is prepared on this branch; run make prepare first", what)
+	}
+	return doc, version, nil
+}
+
+// comparedWithDraft says whether the PDF is still the approved draft.
+func comparedWithDraft(m *Metadata, v *Version, data []byte) string {
+	const unknown = "(It could not be compared with the approved draft.)"
+	if m.WorkingGroup == "" {
+		return "(It does not come from a Working Group site.)"
+	}
+	t := workItemURL{site: lookupSiteURL, wg: m.WorkingGroup, id: m.Shortname}
+	body, err := downloadWith(lookupClient, t.registryURL())
+	if err != nil {
+		return unknown
+	}
+	var item *wgItem
+	if err := json.Unmarshal(body, &item); err != nil || item == nil {
+		return unknown
+	}
+	for _, x := range item.Versions {
+		if x.Version != v.Version || len(x.Drafts) == 0 {
+			continue
+		}
+		d := x.Drafts[len(x.Drafts)-1]
+		for _, f := range d.Files {
+			if f.Folder || !strings.EqualFold(f.Format, "pdf") {
+				continue
+			}
+			sum := sha512.Sum512(data)
+			if hex.EncodeToString(sum[:]) == f.Sha512 {
+				return "(It is exactly the same file as " + f.Name + ".)"
+			}
+			return "(It was changed after " + f.Name + ".)"
+		}
+	}
+	return unknown
 }
 
 // ------------------------------------------------------------------------
@@ -376,9 +599,9 @@ func planPublication(root string, reg *Registry, t workItemURL, item *wgItem, no
 	// Call, the Public Review, and the approval can be in any order.
 	switch {
 	case v.Approved == nil || v.Approved.Date == "":
-		p.Addf(src, "version %s has not been approved by the working group (approved: is empty; the chairs record it with make approved)", v.Version)
+		p.Addf(src, "version %s has not been approved (approved: is empty; the chairs record it with make approved)", v.Version)
 	case v.Approved.Draft != d.Draft:
-		p.Addf(src, "version %s: the working group approved draft %s, not %s; the working group must approve the latest draft", v.Version, v.Approved.Draft, label)
+		p.Addf(src, "version %s: draft %s was approved, not %s; the latest draft must be approved", v.Version, v.Approved.Draft, label)
 	case d.Released != "" && v.Approved.Date < d.Released:
 		p.Addf(src, "version %s was approved on %s, before %s was released on %s", v.Version, v.Approved.Date, label, d.Released)
 	}
@@ -413,8 +636,16 @@ func planPublication(root string, reg *Registry, t workItemURL, item *wgItem, no
 
 	// The number.
 	m := numberIDRE.FindStringSubmatch(item.Number)
+	if m == nil && item.Number == "" {
+		// The chairs did not record it, but the Secretariat assigned it.
+		for _, e := range reg.Numbers {
+			if e.Shortname == t.id {
+				m = []string{"", item.Type, strconv.Itoa(e.Number)}
+			}
+		}
+	}
 	if m == nil {
-		p.Addf(src, "the work item has no document number; ask the chairs to add it to the registry")
+		p.Addf(src, "the work item has no document number; assign one first with make assign ID=%s", t.id)
 		return pl
 	}
 	pl.typ = m[1]
@@ -585,18 +816,6 @@ func (pl *publication) pdfPath() string {
 	return docsDir + "/" + pl.target.id + "/" + versionDir(v.Version) + "/" + artifactName(pl.metadata(), &v, "", 0, "en", "pdf")
 }
 
-// paths are the files and folders this publication may change. Before it
-// starts, none of them may have changes; afterward, the changed ones are
-// exactly what it commits.
-func (pl *publication) paths() []string {
-	return []string{"registry.yaml", docsDir + "/" + pl.target.id, docsDir + "/catalog.json", docsDir + "/index.md", docsDir + "/about.md"}
-}
-
-// apply makes the version folder, so the PDF can be written into it.
-func (pl *publication) apply(root string) error {
-	return os.MkdirAll(filepath.Join(root, docsDir, pl.target.id, versionDir(pl.version.Version)), 0o755)
-}
-
 // write writes metadata.yaml, and the number's state in registry.yaml.
 func (pl *publication) write(root string) error {
 	mpath := filepath.Join(root, docsDir, pl.target.id, "metadata.yaml")
@@ -622,61 +841,6 @@ func (pl *publication) write(root string) error {
 		return err
 	}
 	return os.WriteFile(rpath, updated, 0o644)
-}
-
-// summary describes the publication, for the Secretariat to check before
-// it is committed.
-func (pl *publication) summary(files []string) string {
-	var b strings.Builder
-	w := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
-	m := pl.metadata()
-	v := m.Versions[len(m.Versions)-1]
-	w("Summary\n")
-	w("  Document:      %s, %s\n", pl.identifier, m.Title)
-	w("  Version:       %s, published %s\n", v.Version, v.Published)
-	w("  From draft:    %s, released %s\n", pl.draft.Name, pl.draft.Released)
-	w("  File:          %s\n", pl.pdfPath())
-	if len(v.Authors) > 0 {
-		w("  Authors:       %s\n", people(v.Authors))
-	}
-	if len(v.Editors) > 0 {
-		w("  Editors:       %s\n", people(v.Editors))
-	}
-	if m.Supplements != nil {
-		w("  Supplement To: %d\n", *m.Supplements)
-	}
-	for _, x := range []struct {
-		label string
-		refs  []ExternalRef
-	}{{"Updates", m.Updates}, {"Obsoletes", m.Obsoletes}} {
-		if len(x.refs) > 0 {
-			var s []string
-			for _, r := range x.refs {
-				s = append(s, r.ID)
-			}
-			w("  %-14s %s\n", x.label+":", strings.Join(s, ", "))
-		}
-	}
-	w("  Keywords:      %s\n", strings.Join(m.Keywords, ", "))
-	w("  Citation:      %s\n", v.Citation)
-	switch pl.stateFrom {
-	case "active":
-	case "":
-		w("  registry.yaml: number %d is added for %s, as active, allocated %s\n", pl.number, pl.target.id, pl.allocated)
-	default:
-		w("  registry.yaml: number %d changes from %s to active\n", pl.number, pl.stateFrom)
-	}
-	for _, s := range pl.superseded {
-		w("  Version %s changes from published to superseded\n", s)
-	}
-	if pl.meta == nil {
-		w("  This is the first version of this document, so metadata.yaml is new.\n")
-	}
-	w("\nFiles to commit:\n")
-	for _, f := range files {
-		w("  %s\n", f)
-	}
-	return b.String()
 }
 
 // ------------------------------------------------------------------------

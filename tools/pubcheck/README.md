@@ -8,7 +8,7 @@ runs it on every pull request and every push to main.
 | File | Contents |
 | --- | --- |
 | `main.go` | The command: reads the command line and calls the package |
-| `pub/` | The package that does the work: `pub.Update`, `pub.Validate`, `pub.Generate`, `pub.WriteChecksums`, `pub.Publish`, `pub.AddWorkingGroup`, `pub.AllocateNumber`, and `pub.FindRoot`, with the tests |
+| `pub/` | The package that does the work: `pub.Update`, `pub.Validate`, `pub.Generate`, `pub.WriteChecksums`, `pub.Prepare`, `pub.Publish`, `pub.AddWorkingGroup`, `pub.AllocateNumber`, and `pub.FindRoot`, with the tests |
 | `go.mod`, `go.sum` | The Go module, `github.com/OSTERA-org/publications/tools/pubcheck` |
 
 ## Commands
@@ -23,6 +23,7 @@ make validate
 make test
 make generate
 make checksums DIR=docs/jcs/v1.0
+make prepare ID=jcs
 make publish ID=jcs
 make add-wg ID=jss
 make reserve ID=jcs
@@ -59,10 +60,13 @@ The commands are:
   change is merged by someone on the bypass list of the main branch
   ruleset.
 
-* **publish [SHORTNAME | URL]** publishes an approved draft from its
-  Working Group site, asking for the publication date and the branch
-  name, and commits only the files of the publication after asking. It
-  never pushes.
+* **prepare [SHORTNAME | URL]** gets an approved draft from its Working
+  Group site: it creates the branch, saves the PDF with its published
+  name, writes `metadata.yaml` and `registry.yaml`, and shows what to
+  check in the PDF. It commits nothing, so the PDF can still be changed.
+* **publish [SHORTNAME]** finishes it once the PDF is final: it shows what
+  to check again, runs **update** and **validate**, and commits only the
+  files of the publication after asking. It never pushes.
 * **add-wg [ID]** adds a Working Group to `registry.yaml`, suggesting its
   name from the list of Working Groups on wg.ostera.org.
 * **reserve [SHORTNAME | URL]** and **assign [SHORTNAME | URL]** add the

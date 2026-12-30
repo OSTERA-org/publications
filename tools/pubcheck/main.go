@@ -9,7 +9,8 @@
 //	pubcheck [-root DIR] validate [-base REF [-force]]
 //	pubcheck [-root DIR] generate
 //	pubcheck [-root DIR] checksums DIR...
-//	pubcheck [-root DIR] publish [SHORTNAME | URL]
+//	pubcheck [-root DIR] prepare [SHORTNAME | URL]
+//	pubcheck [-root DIR] publish [SHORTNAME]
 //	pubcheck [-root DIR] add-wg [ID]
 //	pubcheck [-root DIR] reserve [SHORTNAME | URL]
 //	pubcheck [-root DIR] assign [SHORTNAME | URL]
@@ -34,16 +35,21 @@
 // corrections folder. Relative directories are taken
 // from the repository root.
 //
-// publish publishes an approved draft from its Working Group site. It
-// takes the short name of the work item, such as jcs, and finds it on
-// wg.ostera.org, or the address of its page, such as
+// Publishing a document has two steps, so that the PDF can be checked and
+// finished between them.
+//
+// prepare gets an approved draft from its Working Group site. It takes the
+// short name of the work item, such as jcs, and finds it on wg.ostera.org,
+// or the address of its page, such as
 // https://wg.ostera.org/jss/work-items/jcs/, or of one of its draft pages.
-// Without either, it asks for the short name.
-// It checks that the draft is ready, asks for the publication date and the
-// branch name, creates the branch, downloads the PDF and checks its
-// SHA-512 sum, writes metadata.yaml and registry.yaml, runs update and
-// validate, shows a summary, and when that is confirmed, commits only the
-// files of this publication. It never pushes.
+// Without either, it asks for the short name. It checks that the draft is
+// ready, asks for the publication date and the branch name, creates the
+// branch, downloads the PDF and gives it its published name, writes
+// metadata.yaml and registry.yaml, and shows what to check in the PDF.
+//
+// publish finishes it, on the same branch. It shows what to check again,
+// asks whether the PDF is final, runs update and validate, and when that is
+// confirmed, commits only the files of this publication. It never pushes.
 //
 // add-wg adds a Working Group to registry.yaml, suggesting its name from
 // wg.ostera.org. reserve and assign add the next free document number for
@@ -158,16 +164,22 @@ func run(args []string) int {
 		fmt.Println("generated the landing pages, catalog.json, and the sections of index.md and about.md")
 		return 0
 
-	case "publish":
+	case "prepare", "publish":
 		if len(rest) > 1 {
-			fmt.Fprintln(os.Stderr, "pubcheck: publish takes at most one argument, the short name of the work item, such as jcs, or its page")
+			fmt.Fprintf(os.Stderr, "pubcheck: %s takes at most one argument, the short name of the work item, such as jcs\n", cmd)
 			return 2
 		}
-		address := ""
+		name := ""
 		if len(rest) == 1 {
-			address = rest[0]
+			name = rest[0]
 		}
-		if err := pub.Publish(root, address, os.Stdin, os.Stdout, time.Now()); err != nil {
+		var err error
+		if cmd == "prepare" {
+			err = pub.Prepare(root, name, os.Stdin, os.Stdout, time.Now())
+		} else {
+			err = pub.Publish(root, name, os.Stdin, os.Stdout)
+		}
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "pubcheck:", err)
 			return 1
 		}
@@ -231,7 +243,8 @@ func usage() {
   pubcheck [-root DIR] validate [-base REF [-force]]
   pubcheck [-root DIR] generate
   pubcheck [-root DIR] checksums DIR...
-  pubcheck [-root DIR] publish [SHORTNAME | URL]
+  pubcheck [-root DIR] prepare [SHORTNAME | URL]
+  pubcheck [-root DIR] publish [SHORTNAME]
   pubcheck [-root DIR] add-wg [ID]
   pubcheck [-root DIR] reserve [SHORTNAME | URL]
   pubcheck [-root DIR] assign [SHORTNAME | URL]

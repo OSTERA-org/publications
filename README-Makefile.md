@@ -11,7 +11,7 @@ make validate
 
 `make update` brings the repository up to date after you have changed it, and `make validate` checks that the result is correct and allowed.
 
-The everyday changes to `registry.yaml` have their own commands, so it never needs to be edited by hand: `make add-wg` adds a Working Group, and `make reserve` and `make assign` add a document number. `make publish` publishes a document. Each of them needs only a short name, such as `jcs`, or a Working Group id, such as `jss`. It looks up everything else on wg.ostera.org, and asks its questions with a suggested answer in brackets (press Enter to accept it). It asks before it changes anything, and runs `make update` and `make validate` for you.
+The everyday changes to `registry.yaml` have their own commands, so it never needs to be edited by hand: `make add-wg` adds a Working Group, and `make reserve` and `make assign` add a document number. `make prepare` and `make publish` publish a document. Each of them needs only a short name, such as `jcs`, or a Working Group id, such as `jss`. They look up everything else on wg.ostera.org, and ask their questions with a suggested answer in brackets (press Enter to accept it). All of them except `make prepare` run `make update` and `make validate` for you.
 
 Give the short name with `ID=`, such as `make assign ID=jcs`, or leave it out, and the command asks for it. The other commands are described below for completeness.
 
@@ -75,22 +75,36 @@ To make that comparison, it looks through `git remote -v` for the remote whose a
 
 If no remote points to the repository, it stops and prints the command that adds one.
 
-## make publish ID=short name
+## Publishing a Document
 
-**What it does.** It publishes an approved draft from its Working Group site, and asks before it commits anything. In order, it:
+The approved draft and the published document are two different files, so publishing has two steps. `make prepare` gets everything ready and stops. You check the PDF, and change it or replace it if you need to. Then `make publish` publishes it.
 
-1. finds the work item on wg.ostera.org from its short name, reads its `registry.json`, and checks that the draft is ready: it is the latest draft of its version, the version had at least one Working Group Last Call of at least 14 days and at least one Public Review of at least 30 days, each closed and not withdrawn (shorter ones are fine too), the Working Group approved the draft on or after its release, it has a PDF, authors or editors, a citation, and keywords, and its number is reserved or assigned to this work item in `registry.yaml`. If the number is not in `registry.yaml` yet, but it is the next free number in its range, it is added. If anything is missing, it lists it and changes nothing
-2. asks for the publication date (the date in the document, which is the last time the Working Group approved it, not the day it appears on the website), suggesting the version's approved date from its registry.yaml
-3. asks for the branch name, suggesting `publish-<short name>-v<version>`, and creates the branch
-4. downloads the PDF, and checks its SHA-512 sum against the Working Group site. Only the PDF is published
-5. writes `docs/<short name>/metadata.yaml` (new, or with the new version added and the version it replaces marked `superseded`) and the number's state in `registry.yaml` (`active`), then does what `make update` does, and then what `make validate` does
-6. shows a summary of the publication and the files to commit, and asks whether to commit them. It commits only those files, never anything else in your copy, and never pushes
+### make prepare ID=short name
 
-**When to use it.** To publish a document, as `publish-document.md` in the secretariat repository explains, starting on an up to date `main` branch.
+**What it does.** It gets an approved draft from its Working Group site, and shows what to check. It commits nothing, and writes no checksums and no pages. In order, it:
 
-**Options.** If two Working Groups have a work item with the same short name, give its page instead, such as `make publish URL=https://wg.ostera.org/jss/work-items/jcs/`. The same works for `make reserve` and `make assign`.
+1. finds the work item on wg.ostera.org from its short name, reads its `registry.json`, and checks that the draft is ready: it is the latest draft of its version, the version had at least one Working Group Last Call of at least 14 days and at least one Public Review of at least 30 days, each closed and not withdrawn (shorter ones are fine too), the draft was approved on or after its release, and it has a PDF, authors or editors, a citation, and keywords. Its number must be reserved or assigned to this work item in `registry.yaml`, or be the next free number in its range, which is then added. If anything is missing, it lists it and changes nothing
+2. asks for the publication date (the date in the document, which is the date it was approved, not the day it appears on the website), suggesting the version's approved date
+3. asks for the branch name, suggesting `publish-<short name>-v<version>`
+4. downloads the PDF, checks its SHA-512 sum against the Working Group site, creates the branch, and saves the PDF with its published name, such as `OSTERA-TS-1000-2026-JCS-v1.0-en.pdf`. Only the PDF is published
+5. writes `docs/<short name>/metadata.yaml` (new, or with the new version added and the version it replaces marked `superseded`) and the number's state in `registry.yaml` (`active`)
+6. shows what the front matter of the PDF must say, what else to look for, and what it checked itself: the title inside the PDF, which browsers show on the tab, and whether the citation has the right number, version, date, and address
 
-**Why.** Everything it writes comes from what the Working Group site shows, so nothing is typed twice, and the summary shows exactly what will be published before anything is committed.
+**What to do next.** Compare the PDF with the list. To change it, edit it, or make a new one from the source document, and save it over the file. If you change something that is on the list, such as the date or the citation, change it in `metadata.yaml` too. To stop instead, run the commands it prints to undo everything.
+
+**Options.** If two Working Groups have a work item with the same short name, give its page instead, such as `make prepare URL=https://wg.ostera.org/jss/work-items/jcs/`. The same works for `make reserve` and `make assign`.
+
+### make publish ID=short name
+
+**What it does.** It finishes what `make prepare` started, on the same branch. It takes everything from the PDF and `metadata.yaml` as they are now. In order, it:
+
+1. checks that the PDF has its published name, and offers to rename it when it does not, for example because you saved it under another name, or changed the date to another year
+2. shows the same list again, and says whether the PDF was changed after the approved draft
+3. asks whether the PDF is final. If you answer no, nothing changes, and you can run it again later
+4. does what `make update` does, and then what `make validate` does
+5. shows the files to commit, and asks whether to commit them. It commits only those files, never anything else in your copy, and never pushes
+
+**When to use it.** When the PDF is final. Until the pull request is merged, you can still replace the PDF and run it again. After that, the PDF can never change.
 
 ## make add-wg ID=id
 

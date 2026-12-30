@@ -407,21 +407,18 @@ func TestInsertEntry(t *testing.T) {
 
 func TestPublishAddsTheNextNumber(t *testing.T) {
 	// The Secretariat gave the chairs number 1001 but did not record it:
-	// publish adds it, because it is the next free number.
+	// prepare adds it, because it is the next free number.
 	root := gitFixture(t)
 	pdf := []byte("%PDF jes 02\n")
 	srv := wgSite(t, "jes", jesItem(pdf), map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 	sites(t, testHub, nil, srv)
 	var out bytes.Buffer
-	// Only the short name is given, so publish finds the work item.
-	if err := Publish(root, "", strings.NewReader("jes\n\n\nyes\n"), &out, publishNow); err != nil {
+	// Only the short name is given, so prepare finds the work item.
+	if err := prepareAndPublish(root, "", "jes\n\n\n", &out, publishNow); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "Found JSON Encryption Scheme (JES), in Working Group jss") {
-		t.Errorf("publish did not find the work item:\n%s", out.String())
-	}
-	if !strings.Contains(out.String(), "registry.yaml: number 1001 is added for jes, as active, allocated 2027-01-10") {
-		t.Errorf("the summary does not show the new number:\n%s", out.String())
+		t.Errorf("prepare did not find the work item:\n%s", out.String())
 	}
 	if !strings.HasSuffix(readText(t, root, "registry.yaml"), "  - number: 1001\n    shortname: jes\n    state: active\n    allocated: 2027-01-10\n") {
 		t.Errorf("registry.yaml does not end with number 1001:\n%s", readText(t, root, "registry.yaml"))
@@ -440,7 +437,7 @@ func TestPublishAddsTheNextNumber(t *testing.T) {
 	item["number"] = "OSTERA TS 1005"
 	srv = wgSite(t, "jes", item, map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 	out.Reset()
-	err := Publish(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("\n\nyes\n"), &out, publishNow)
+	err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n\n", &out, publishNow)
 	if err == nil || !strings.Contains(out.String(), "it is not the next free number in the technical range, which is 1001; assign it first with make assign") {
 		t.Errorf("got %v:\n%s", err, out.String())
 	}

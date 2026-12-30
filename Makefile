@@ -20,7 +20,7 @@ REMOTE ?= $(shell git remote -v 2>/dev/null | awk -v repo="$(REPO)" '$$3 == "(fe
 BASE ?= $(REMOTE)/main
 
 .DEFAULT_GOAL := help
-.PHONY: help update validate generate checksums publish add-wg reserve assign test
+.PHONY: help update validate generate checksums prepare publish add-wg reserve assign test
 
 help: ## List the targets
 	@echo "usage: make <target>"
@@ -47,7 +47,10 @@ else
 	@$(PUBCHECK) validate
 endif
 
-publish: ## Publish an approved draft from its Working Group site (ID=jcs is optional)
+prepare: ## Get an approved draft ready to publish, and show what to check in the PDF (ID=jcs is optional)
+	@$(PUBCHECK) prepare $(or $(ID),$(URL))
+
+publish: ## Publish the document that make prepare got ready, once its PDF is final (ID=jcs is optional)
 	@$(PUBCHECK) publish $(or $(ID),$(URL))
 
 add-wg: ## Add a Working Group to registry.yaml (ID=jss is optional)

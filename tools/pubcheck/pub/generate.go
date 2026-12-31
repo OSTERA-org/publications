@@ -324,8 +324,22 @@ func workingGroupLink(r *Registry, m *Metadata) string {
 	return fmt.Sprintf("[%s](https://wg.ostera.org/%s/)", name, m.WorkingGroup)
 }
 
-func githubLink(rel string) string {
-	return fmt.Sprintf("[Browse these files on GitHub](%s/tree/main/%s)", repoURL, rel)
+func githubURL(rel string) string {
+	return fmt.Sprintf("%s/tree/main/%s", repoURL, rel)
+}
+
+// downloadButtons are the buttons at the top of a page, for the
+// authoritative file of a version. .button and .button-row are styles of
+// the theme. The main button is only for a version that is still current.
+func downloadButtons(m *Metadata, v *Version, label string) string {
+	style := "secondary"
+	if v.Status == "published" {
+		style = "primary"
+	}
+	format := formatNames[m.AuthoritativeFormat]
+	file := path(m, versionDir(v.Version), artifactName(m, v, "", 0, m.AuthoritativeLanguage, m.AuthoritativeFormat))
+	return fmt.Sprintf("[Download %s%s](%s){: .button .button--%s download=\"\"}\n[Open in Browser](%s){: .button .button--secondary}\n{: .button-row}\n",
+		label, format, file, style, file)
 }
 
 // ---------- document landing page ----------
@@ -337,6 +351,11 @@ func documentPage(s *site, d Document) string {
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
 
 	w("%s", frontMatter(m.Title, strings.TrimSpace(m.Summary)))
+	if v := latestPublished(m); v != nil {
+		w("## Download\n\n%s\n", downloadButtons(m, v, "Version "+v.Version+" "))
+		w("This is the latest version, published %s. The [version page](%s/) has its citation and checksums.\n\n", v.Published, path(m, versionDir(v.Version)))
+	}
+	w("## Document Details\n\n")
 	w("* **Identifier:** %s\n", identifier(currentType(m), m.Number))
 	w("* **Document Type:** %s\n", typeName(r, currentType(m)))
 	if wg := workingGroupLink(r, m); wg != "" {
@@ -348,6 +367,7 @@ func documentPage(s *site, d Document) string {
 		w("* **Latest Version:** none; every version has been withdrawn or superseded\n")
 	}
 	w("* **Permanent Address:** <%s>\n", docURL(m.Shortname))
+	w("* **GitHub Location:** <%s>\n", githubURL(d.Dir))
 	relations(w, s, m)
 	if len(m.Keywords) > 0 {
 		w("* **Keywords:** %s\n", strings.Join(m.Keywords, ", "))
@@ -374,8 +394,7 @@ func documentPage(s *site, d Document) string {
 	}
 
 	w("\n## Machine Readable Data\n\n")
-	w("The details on this page come from [metadata.yaml](%s). Every OSTERA publication is listed in [catalog.json](/catalog.json).\n\n", path(m, "metadata.yaml"))
-	w("%s\n", githubLink(d.Dir))
+	w("The details on this page come from [metadata.yaml](%s). Every OSTERA publication is listed in [catalog.json](/catalog.json).\n", path(m, "metadata.yaml"))
 	return b.String()
 }
 
@@ -407,6 +426,46 @@ func relations(w func(string, ...any), s *site, m *Metadata) {
 
 // ---------- version landing page ----------
 
+// versionFiles is the first section of the page of a version: the buttons,
+// every file, and the corrections, so that a reader who downloads the
+// document sees that it has some.
+func versionFiles(m *Metadata, v *Version) string {
+	dir := versionDir(v.Version)
+	var b strings.Builder
+	w := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
+
+	w("## Download\n\n%s\n", downloadButtons(m, v, ""))
+	for _, lang := range v.Languages {
+		for _, f := range v.Formats {
+			name := artifactName(m, v, "", 0, lang, f)
+			note := ""
+			if lang == m.AuthoritativeLanguage && f == m.AuthoritativeFormat {
+				note = " (authoritative)"
+			}
+			w("* [%s](%s)%s: `%s`\n", fileLabel(lang, f), path(m, dir, name), note, name)
+		}
+	}
+	w("* [%s](%s): checksums for the files above\n", sumsFile, path(m, dir, sumsFile))
+	if len(v.Languages)*len(v.Formats) > 1 {
+		w("\nIf the files differ, the %s is authoritative.\n", fileLabel(m.AuthoritativeLanguage, m.AuthoritativeFormat))
+	}
+
+	if len(v.Corrections) > 0 {
+		w("\n### Corrections\n\n")
+		for _, c := range v.Corrections {
+			var files []string
+			for _, lang := range c.Languages {
+				for _, f := range c.Formats {
+					files = append(files, fmt.Sprintf("[%s](%s)", fileLabel(lang, f), path(m, "corrections", artifactName(m, v, c.Kind, c.Sequence, lang, f))))
+				}
+			}
+			w("* %s %d, %s: %s\n", titleCase(c.Kind), c.Sequence, c.Date, joinList(files))
+		}
+		w("\nChecksums for the corrections are in [%s](%s).\n", sumsFile, path(m, "corrections", sumsFile))
+	}
+	return b.String()
+}
+
 func versionPage(s *site, d Document, v *Version) string {
 	r := s.reg
 	m := d.Meta
@@ -426,7 +485,10 @@ func versionPage(s *site, d Document, v *Version) string {
 		w("> **This version has been withdrawn.** See the [document page](%s/) for its other versions.\n\n", path(m))
 	}
 
-	w("* **Document:** [%s](%s/)\n", m.Title, path(m))
+	w("%s", versionFiles(m, v))
+
+	w("\n## Document Details\n\n")
+	w("* **All Versions:** [%s](%s/)\n", m.Title, path(m))
 	w("* **Status:** %s\n", titleCase(v.Status))
 	w("* **Published:** %s\n", v.Published)
 	w("* **Document Type:** %s\n", typeName(r, v.Type))
@@ -447,46 +509,16 @@ func versionPage(s *site, d Document, v *Version) string {
 		w("* **Keywords:** %s\n", strings.Join(m.Keywords, ", "))
 	}
 	w("* **Permanent Address:** <%s/%s/>\n", strings.TrimSuffix(docURL(m.Shortname), "/"), dir)
+	w("* **GitHub Location:** <%s>\n", githubURL(d.Dir+"/"+dir))
 
 	if v.Citation != "" {
 		w("\n## Citation Format\n\n")
 		w("%s\n", strings.Join(strings.Fields(v.Citation), " "))
 	}
 
-	w("\n## Files\n\n")
-	for _, lang := range v.Languages {
-		for _, f := range v.Formats {
-			name := artifactName(m, v, "", 0, lang, f)
-			note := ""
-			if lang == m.AuthoritativeLanguage && f == m.AuthoritativeFormat {
-				note = " (authoritative)"
-			}
-			w("* [%s](%s)%s: `%s`\n", fileLabel(lang, f), path(m, dir, name), note, name)
-		}
-	}
-	w("* [%s](%s): checksums for the files above\n", sumsFile, path(m, dir, sumsFile))
-	if len(v.Languages)*len(v.Formats) > 1 {
-		w("\nIf the files differ, the %s is authoritative.\n", fileLabel(m.AuthoritativeLanguage, m.AuthoritativeFormat))
-	}
-
-	if len(v.Corrections) > 0 {
-		w("\n## Corrections\n\n")
-		for _, c := range v.Corrections {
-			var files []string
-			for _, lang := range c.Languages {
-				for _, f := range c.Formats {
-					files = append(files, fmt.Sprintf("[%s](%s)", fileLabel(lang, f), path(m, "corrections", artifactName(m, v, c.Kind, c.Sequence, lang, f))))
-				}
-			}
-			w("* %s %d, %s: %s\n", titleCase(c.Kind), c.Sequence, c.Date, joinList(files))
-		}
-		w("\nChecksums for the corrections are in [%s](%s).\n", sumsFile, path(m, "corrections", sumsFile))
-	}
-
 	w("\n## Verifying a File\n\n")
 	w("Compute the SHA512 checksum of the downloaded file and compare it with the matching line in `%s`:\n\n", sumsFile)
-	w("```\nshasum -a 512 %s\n```\n\n", artifactName(m, v, "", 0, m.AuthoritativeLanguage, m.AuthoritativeFormat))
-	w("%s\n", githubLink(d.Dir+"/"+dir))
+	w("```\nshasum -a 512 %s\n```\n", artifactName(m, v, "", 0, m.AuthoritativeLanguage, m.AuthoritativeFormat))
 	return b.String()
 }
 

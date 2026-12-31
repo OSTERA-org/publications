@@ -11,19 +11,45 @@ import (
 	"time"
 )
 
-// The checks of the final PDF, before it is published. Each one adds what
-// it found: ok when it is right, LOOK when a person needs to decide, and
-// CHANGE when it is wrong. Anything marked CHANGE stops the publication, so
-// something that is often right in a good document must be LOOK.
+// This is the only place that has the checks of a PDF. make prepare, make
+// publish, and make check-pdf in this repository use them, and so do the
+// make commands of the Working Groups and the checks of their pull
+// requests, which download this program (see check.go).
+//
+// Each check adds what it found: ok when it is right, LOOK when a person
+// needs to decide, and CHANGE when it is wrong. Anything marked CHANGE
+// stops the publication, so something that is often right in a good
+// document must be LOOK.
+
+// A document is checked at one of two stages. A draft does not have
+// everything that the final document has.
+type stage int
+
+const (
+	finalStage stage = iota
+	draftStage
+)
 
 type checker struct {
 	reg   *Registry
-	m     *Metadata
+	m     *Metadata // the record of the document; without a title, there is none
 	v     *Version
 	pdf   pdfFacts
 	now   time.Time
-	found []finding
+	stage stage
+	draft string // the number of the draft, such as 02, or empty
+	// source is the file that has the record: metadata.yaml, or the
+	// registry.yaml of the work item.
+	source string
+	found  []finding
 }
+
+// recorded reports whether there is a record to compare the PDF with.
+func (c *checker) recorded() bool { return c.m.Title != "" }
+
+// numbered reports whether the document has its number. A final document
+// without one is reported once, and not by every check.
+func (c *checker) numbered() bool { return c.m.Number > 0 }
 
 func (c *checker) add(s status, format string, args ...any) {
 	c.found = append(c.found, finding{s, fmt.Sprintf(format, args...)})
@@ -37,21 +63,36 @@ func (c *checker) result(from int, format string, args ...any) {
 }
 
 func checkPDF(reg *Registry, m *Metadata, v *Version, pdf []byte, now time.Time) []finding {
+	return (&checker{reg: reg, m: m, v: v, now: now, source: "metadata.yaml"}).run(pdf)
+}
+
+func (c *checker) run(pdf []byte) []finding {
 	facts, err := inspectPDF(pdf)
-	c := &checker{reg: reg, m: m, v: v, pdf: facts, now: now}
+	c.pdf = facts
 	c.title()
-	c.citation()
-	c.publicationDate()
+	if c.recorded() {
+		c.citation()
+	}
+	if c.stage == finalStage {
+		c.publicationDate()
+	}
 	if err != nil {
 		c.add(wrong, "The pages of the PDF could not be read, so they are not checked:\n%v", err)
 		return c.found
 	}
-	c.cover()
+	if c.recorded() {
+		c.cover()
+	}
+	c.officialText()
 	c.copyright()
 	c.documentStatus()
-	c.revisionHistory()
-	c.draftNames()
-	c.draftWords()
+	if c.stage == finalStage {
+		c.revisionHistory()
+		c.draftNames()
+		c.draftWords()
+	} else {
+		c.draftNumbers()
+	}
 	c.documentNumbers()
 	c.leftovers()
 	c.contents()
@@ -120,9 +161,18 @@ func places(list []match) string {
 func (c *checker) title() {
 	id := identifier(c.v.Type, c.m.Number)
 	want := id + ": " + c.m.Title
+	if !c.recorded() || !c.numbered() {
+		want = "OSTERA TS 1000: Title of the Document (TOD)"
+	}
 	title := c.pdf.title
 	lower := strings.ToLower(title)
 	switch {
+	case c.stage == draftStage && title == "":
+		c.add(look, "The title inside the PDF, which browsers show on the tab, is empty")
+	case c.stage == draftStage:
+		c.add(ok, "The title inside the PDF, which browsers show on the tab, is\n\"%s\"", title)
+	case title != "" && !c.recorded():
+		c.add(look, "The title inside the PDF, which browsers show on the tab, is\n\"%s\". It should be like\n\"%s\"", title, want)
 	case title == "":
 		c.add(wrong, "The title inside the PDF, which browsers show on the tab, is empty.\nIt should be like \"%s\"", want)
 	case strings.Contains(lower, "draft"), !strings.Contains(lower, strings.ToLower(c.m.Title)) && !strings.Contains(lower, strings.ToLower(id)):
@@ -135,13 +185,17 @@ func (c *checker) title() {
 func (c *checker) citation() {
 	from := len(c.found)
 	id := identifier(c.v.Type, c.m.Number)
-	if !strings.Contains(c.v.Citation, id) {
+	if c.v.Citation == "" {
+		c.add(look, "%s has no citation yet, so it is not checked", c.source)
+		return
+	}
+	if c.numbered() && !strings.Contains(c.v.Citation, id) {
 		c.add(wrong, "The citation does not have the document number, %s", id)
 	}
 	if !regexp.MustCompile(`(?i)ver(?:\.|sion)\s*` + regexp.QuoteMeta(c.v.Version) + `(?:[^0-9.]|\.[^0-9]|$)`).MatchString(c.v.Citation) {
 		c.add(wrong, "The citation does not have the version, ver. %s", c.v.Version)
 	}
-	if d := citationDate(c.v.Citation); d != c.v.Published {
+	if d := citationDate(c.v.Citation); c.stage == finalStage && d != c.v.Published {
 		if d == "" {
 			d = "no date"
 		}
@@ -159,7 +213,14 @@ func (c *checker) citation() {
 			c.add(wrong, "The citation does not have the author %s", p.Name)
 		}
 	}
-	c.result(from, "The citation has the right title, authors, number, version, date, and address")
+	switch {
+	case c.stage == finalStage:
+		c.result(from, "The citation has the right title, authors, number, version, date, and address")
+	case c.numbered():
+		c.result(from, "The citation has the right title, authors, number, version, and address")
+	default:
+		c.result(from, "The citation has the right title, authors, version, and address")
+	}
 }
 
 func (c *checker) publicationDate() {
@@ -184,6 +245,10 @@ func (c *checker) copyright() {
 		if x.groups[1] != year {
 			old = append(old, x)
 		}
+	}
+	if len(old) > 0 && c.stage == draftStage {
+		c.add(look, "The copyright year is %s, but this year is %s. It must be this year when the\ndocument is published:%s", old[0].groups[1], year, places(old))
+		return
 	}
 	if len(old) > 0 {
 		c.add(wrong, "The copyright year is %s, but this year is %s:%s", old[0].groups[1], year, places(old))
@@ -228,11 +293,19 @@ func (c *checker) cover() {
 		c.add(wrong, "The table on the cover page, which starts with Category, was not found, so\nthe front matter is not checked")
 		return
 	}
-	bad := checkCoverPage(c.reg, c.m, c.v, above, values, version)
-	if len(bad) == 0 {
-		c.add(ok, "The front matter matches metadata.yaml: title, type, category, number, version,\ndate, Working Group, authors, editors, related documents, keywords, and citation")
+	bad := checkCoverPage(c.reg, c.m, c.v, c.stage, above, values, version)
+	switch {
+	case len(bad) > 0:
+	case c.stage == draftStage:
+		c.add(ok, "The front matter matches %s: title, type, category, version, Working\nGroup, authors, editors, related documents, keywords, and citation", c.source)
+	default:
+		c.add(ok, "The front matter matches %s: title, type, category, number, version,\ndate, Working Group, authors, editors, related documents, keywords, and citation", c.source)
 	}
-	c.found = append(c.found, bad...)
+	for _, x := range bad {
+		// Both names are as long, so the values stay below each other.
+		x.text = strings.ReplaceAll(x.text, "metadata.yaml", c.source)
+		c.found = append(c.found, x)
+	}
 }
 
 var (
@@ -253,6 +326,9 @@ func (c *checker) documentStatus() {
 	section := front[at[1]:]
 	if end := strings.Index(section, "Copyright"); end > 0 {
 		section = section[:end]
+	}
+	if c.m.CanonicalURL == "" {
+		return // the leftovers have it when it was not filled in
 	}
 	if !strings.Contains(squash(section), c.m.CanonicalURL) {
 		c.add(wrong, "The Document Status section does not have the address, %s", c.m.CanonicalURL)
@@ -284,6 +360,34 @@ func (c *checker) draftNames() {
 		c.add(wrong, "The draft file name is still in the document:%s", places(list))
 	}
 	c.result(from, "The draft file name is not in the document")
+}
+
+// draftNumbers looks for the number of another draft, such as a draft 02
+// that still says draft 01.
+func (c *checker) draftNumbers() {
+	if c.draft == "" {
+		return
+	}
+	var others []match
+	if c.m.Shortname != "" {
+		own := regexp.MustCompile(`(?i)draft-[a-z]{2,3}-(?:[a-z][a-z0-9]*-)?` + regexp.QuoteMeta(c.m.Shortname) + `-([0-9]{2,})\b`)
+		for _, x := range c.find(own) {
+			if x.groups[1] != c.draft {
+				others = append(others, x)
+			}
+		}
+	}
+	for _, x := range c.find(draftNumberRE) {
+		number := regexp.MustCompile(`[0-9]+$`).FindString(x.groups[0])
+		if number != c.draft && !draftOtherRE.MatchString(x.line) {
+			others = append(others, x)
+		}
+	}
+	if len(others) > 0 {
+		c.add(wrong, "This is draft %s, but it has the number of another draft:%s", c.draft, places(others))
+		return
+	}
+	c.add(ok, "It does not have the number of another draft")
 }
 
 var (
@@ -344,6 +448,12 @@ func (c *checker) draftWords() {
 
 // documentNumbers looks at every document number and version in the text.
 func (c *checker) documentNumbers() {
+	if !c.numbered() {
+		if c.stage == finalStage && c.recorded() {
+			c.add(wrong, "The document has no number yet, so it cannot be published. The Secretariat\nassigns it")
+		}
+		return
+	}
 	id := identifier(c.v.Type, c.m.Number)
 	known := map[string]bool{}
 	for _, x := range c.m.Versions {
@@ -409,11 +519,11 @@ func (c *checker) leftovers() {
 
 var contentsRE = regexp.MustCompile(`^\s*(\S.{2,}?)(?:\s*\.[ .]{2,}|\s{2,})([0-9]{1,3})\s*$`)
 
-// contents checks that each heading in the table of contents, and in the
-// lists of figures and tables, is on the page it gives.
-func (c *checker) contents() {
-	// The number printed on each page, or else its place in the file.
-	at := map[int]string{}
+// contentsEntries returns each entry of the table of contents, and of the
+// lists of figures and tables, and the text of each page, by the number
+// printed on it, or else by its place in the file.
+func (c *checker) contentsEntries() (list []match, at map[int]string) {
+	at = map[int]string{}
 	for i, page := range c.pdf.pages {
 		lines := strings.Split(strings.TrimSpace(page), "\n")
 		number := i + 1
@@ -424,8 +534,6 @@ func (c *checker) contents() {
 			at[number] = squash(page)
 		}
 	}
-	checked := 0
-	var bad []match
 	for i := 1; i < min(12, len(c.pdf.pages)); i++ {
 		var entries []match
 		for _, l := range strings.Split(strings.ReplaceAll(c.pdf.pages[i], "\u200b", ""), "\n") {
@@ -433,18 +541,31 @@ func (c *checker) contents() {
 				entries = append(entries, match{i + 1, strings.Join(strings.Fields(l), " "), x})
 			}
 		}
-		if len(entries) < 3 && checked == 0 {
+		if len(entries) < 3 && len(list) == 0 {
 			continue
 		}
 		if len(entries) == 0 {
 			break
 		}
-		for _, x := range entries {
-			number, _ := strconv.Atoi(x.groups[2])
-			checked++
-			if !strings.Contains(at[number], squash(x.groups[1])) {
-				bad = append(bad, x)
-			}
+		list = append(list, entries...)
+	}
+	return list, at
+}
+
+func pageNumber(entry match) int {
+	n, _ := strconv.Atoi(entry.groups[2])
+	return n
+}
+
+// contents checks that each heading in the table of contents, and in the
+// lists of figures and tables, is on the page it gives.
+func (c *checker) contents() {
+	entries, at := c.contentsEntries()
+	checked := len(entries)
+	var bad []match
+	for _, x := range entries {
+		if !strings.Contains(at[pageNumber(x)], squash(x.groups[1])) {
+			bad = append(bad, x)
 		}
 	}
 	switch {
@@ -461,9 +582,15 @@ func (c *checker) contents() {
 
 var badLinkRE = regexp.MustCompile(`(?i)^https?://(?:www\.google\.com/url\?|docs\.google\.com/|drive\.google\.com/|localhost|127\.0\.0\.1|[^/]*sharepoint\.com/)|^file:|03-Work-Items/|/work-items/`)
 
+// draftLinkRE is what a draft can link to, and a final document cannot.
+var draftLinkRE = regexp.MustCompile(`03-Work-Items/|/work-items/`)
+
 func (c *checker) links() {
 	var bad []string
 	for _, l := range c.pdf.links {
+		if c.stage == draftStage && draftLinkRE.MatchString(l) {
+			continue
+		}
 		if badLinkRE.MatchString(l) {
 			bad = append(bad, "\n  "+l)
 		}

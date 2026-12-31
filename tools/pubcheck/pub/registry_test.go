@@ -40,7 +40,12 @@ func TestMain(m *testing.M) {
 	hubDataURL = "http://127.0.0.1:1/hub.yml"
 	wgConfigURL = "http://127.0.0.1:1/%s.yml"
 	lookupSiteURL = "http://127.0.0.1:1"
-	os.Exit(m.Run())
+	registryURL = "http://127.0.0.1:1/registry.yaml"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(officialArchive(testOfficial)) }))
+	officialURL = srv.URL
+	code := m.Run()
+	srv.Close()
+	os.Exit(code)
 }
 
 const testHub = `- id: jss

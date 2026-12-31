@@ -78,7 +78,7 @@ func coverPage(title, number, version, date, authors, editors, obsoletes, citati
 	row("Citation Format", citation)
 	row("Abstract", "This document explains something.")
 	row("Keywords", keywords)
-	fmt.Fprintf(&b, "\nDocument Status\nThis Standards Track document is a product of OSTERA. Its status is\nat %s.\n\nCopyright\nCopyright \u00a9 2027 OSTERA and the persons identified as the authors.\n", address)
+	fmt.Fprintf(&b, "\nDocument Status\nThis Standards Track document is a product of OSTERA. Its status is\nat %s.\n\nCopyright\nCopyright \u00a9 2027 OSTERA and the persons identified as the authors.\n\nNotice\nThis document is provided \"as is\" with\nno warr-\nanties.\n", address)
 	return b.String()
 }
 

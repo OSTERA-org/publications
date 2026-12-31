@@ -80,7 +80,7 @@ func TestWhatIsWrong(t *testing.T) {
 		"wrong version above":   {replace("Version 1.0\n", "Version 1.1\n"), "The version at the top of the cover page is not"},
 		"last year":             {replace("\u00a9 2027", "\u00a9 2026"), "The copyright year is 2026, but this year is 2027:\n  page 1:"},
 		"no copyright":          {replace("Copyright \u00a9 2027 OSTERA", "All of it"), "There is no copyright line"},
-		"address":               {replace("at https://pub.ostera.org/jes/.", "somewhere."), "The Document Status section does not have the address"},
+		"address":               {replace("at https://pub.ostera.org/jes/.", "at somewhere."), "The Document Status section does not have the address"},
 		"track":                 {replace("This Standards Track", "This Informative"), "says \"Informative document\""},
 		"revision history":      {testPDF(jesTitle, jesCover(), historyPage("2026-12-01")), "The revision history, on page 2, does not have the publication date"},
 		"draft file name":       {in("See draft-ts-jordan-jes-02 for more."), "The draft file name is still in the document:\n  page 2: See draft-ts-jordan-jes-02"},
@@ -107,6 +107,14 @@ func TestWhatIsWrong(t *testing.T) {
 			}
 			continue
 		}
+		// TestOfficialText is for the official text.
+		kept := wrongs[:0]
+		for _, s := range wrongs {
+			if !strings.Contains(s, "official text") {
+				kept = append(kept, s)
+			}
+		}
+		wrongs = kept
 		if len(wrongs) != 1 || !strings.Contains(wrongs[0], c.want) {
 			t.Errorf("%s: want one thing wrong, with %q, got:\n%s", name, c.want, all)
 		}
@@ -188,7 +196,7 @@ func coverProblems(t *testing.T, cover, old, new string, change func(*Metadata, 
 	if change != nil {
 		change(m, v)
 	}
-	c := &checker{reg: reg, m: m, v: v, pdf: pdfFacts{pages: strings.Split(strings.Replace(text, old, new, 1), "\f")}}
+	c := &checker{reg: reg, m: m, v: v, source: "metadata.yaml", pdf: pdfFacts{pages: strings.Split(strings.Replace(text, old, new, 1), "\f")}}
 	c.cover()
 	for _, f := range c.found {
 		if f.status != ok {

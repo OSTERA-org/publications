@@ -11,6 +11,7 @@
 //	pubcheck [-root DIR] checksums DIR...
 //	pubcheck [-root DIR] prepare [SHORTNAME | URL]
 //	pubcheck [-root DIR] publish [-force] [SHORTNAME]
+//	pubcheck [-root DIR] check-pdf [-stage draft|final] [-id SHORTNAME] FILE...
 //	pubcheck [-root DIR] add-wg [ID]
 //	pubcheck [-root DIR] reserve [SHORTNAME | URL]
 //	pubcheck [-root DIR] assign [SHORTNAME | URL]
@@ -53,6 +54,14 @@
 // runs update and validate. Neither of them creates a branch,
 // commits, or pushes. publish prints the git commands for that.
 //
+// check-pdf checks any PDF with the same checks, outside of this process,
+// and changes nothing. It also works without the repository, because the
+// Working Groups download this program and run it too: then it reads
+// registry.yaml from GitHub. With -record and -wg, it compares the PDF with
+// that registry.json of a work item, and not with the one on
+// wg.ostera.org. With -github, it also writes warnings for GitHub Actions.
+// What it finds never makes it fail.
+//
 // add-wg adds a Working Group to registry.yaml, suggesting its name from
 // wg.ostera.org. reserve and assign add the next free document number for
 // a work item, as reserved or assigned. They find the work item on
@@ -72,10 +81,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/OSTERA-org/publications/tools/pubcheck/pub"
 )
+
+// version is the build of this program. The release workflow sets it.
+var version = ""
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -93,6 +106,16 @@ func run(args []string) int {
 		return 2
 	}
 	root, err := pub.FindRoot(*rootFlag)
+	if fs.Arg(0) == "version" {
+		fmt.Println("pubcheck", version)
+		return 0
+	}
+	if fs.Arg(0) == "check-pdf" {
+		if err != nil {
+			root = "" // it does not need the repository
+		}
+		return checkPDF(root, fs.Args()[1:])
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pubcheck:", err)
 		return 2
@@ -248,6 +271,44 @@ func run(args []string) int {
 	return 2
 }
 
+func checkPDF(root string, args []string) int {
+	o := pub.CheckOptions{Root: root, Tool: version}
+	cf := flag.NewFlagSet("check-pdf", flag.ContinueOnError)
+	cf.StringVar(&o.Stage, "stage", "", "draft or final (default: draft when the name of the file starts with draft)")
+	cf.StringVar(&o.ID, "id", "", "short name of the work item, such as jcs (default: found from the file)")
+	cf.StringVar(&o.Record, "record", "", "registry.json of the work item to compare with (default: the one on wg.ostera.org)")
+	cf.StringVar(&o.WG, "wg", "", "Working Group of -record: its id, such as jss, or its name")
+	from := cf.String("from", "", "folder that a relative FILE is in (default: the current one)")
+	cf.BoolVar(&o.GitHub, "github", false, "also write warnings for GitHub Actions")
+	if err := cf.Parse(args); err != nil {
+		return 2
+	}
+	if cf.NArg() == 0 {
+		fmt.Fprintln(os.Stderr, "pubcheck: check-pdf needs a PDF")
+		return 2
+	}
+	code := 0
+	for i, file := range cf.Args() {
+		if i > 0 {
+			fmt.Println()
+		}
+		// The shell does not replace the ~ of FILE=~/x.pdf on every computer.
+		if rest, inHome := strings.CutPrefix(file, "~/"); inHome {
+			if home, err := os.UserHomeDir(); err == nil {
+				file = filepath.Join(home, rest)
+			}
+		} else if *from != "" && !filepath.IsAbs(file) {
+			file = filepath.Join(*from, file)
+		}
+		o.File = file
+		if err := pub.CheckPDF(o, os.Stdout, time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, "pubcheck:", err)
+			code = 1
+		}
+	}
+	return code
+}
+
 func usage() {
 	fmt.Fprint(os.Stderr, `usage:
   pubcheck [-root DIR] update
@@ -256,6 +317,7 @@ func usage() {
   pubcheck [-root DIR] checksums DIR...
   pubcheck [-root DIR] prepare [SHORTNAME | URL]
   pubcheck [-root DIR] publish [-force] [SHORTNAME]
+  pubcheck [-root DIR] check-pdf [-stage draft|final] [-id SHORTNAME] FILE...
   pubcheck [-root DIR] add-wg [ID]
   pubcheck [-root DIR] reserve [SHORTNAME | URL]
   pubcheck [-root DIR] assign [SHORTNAME | URL]

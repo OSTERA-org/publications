@@ -21,7 +21,7 @@ REMOTE ?= $(shell git remote -v 2>/dev/null | awk -v repo="$(REPO)" '$$3 == "(fe
 BASE ?= $(REMOTE)/main
 
 .DEFAULT_GOAL := help
-.PHONY: help update validate generate checksums prepare publish add-wg reserve assign test
+.PHONY: help update validate generate checksums prepare publish check-pdf add-wg reserve assign test release
 
 help: ## List the targets
 	@echo "usage: make <target>"
@@ -54,6 +54,10 @@ prepare: ## Get an approved draft ready to publish, and show what to check in th
 publish: ## Publish the document that make prepare got ready, once its PDF passes every check (ID=jcs is optional)
 	@$(PUBCHECK) publish $(if $(FORCE),-force) $(or $(ID),$(URL))
 
+check-pdf: ## Check any PDF, without changing anything: make check-pdf FILE=~/Downloads/x.pdf (STAGE=draft or final, and ID=jcs, are optional)
+	@test -n "$(FILE)" || { echo "usage: make check-pdf FILE=<PDF>, for example FILE=~/Downloads/draft-ts-jordan-jcs-02.pdf"; exit 2; }
+	@$(PUBCHECK) -root "$(CURDIR)" check-pdf $(if $(STAGE),-stage $(STAGE)) $(if $(ID),-id $(ID)) -from "$(CURDIR)" "$(FILE)"
+
 add-wg: ## Add a Working Group to registry.yaml (ID=jss is optional)
 	@$(PUBCHECK) add-wg $(ID)
 
@@ -65,3 +69,17 @@ assign: ## Assign the next document number to a work item, or assign its reserve
 
 test: ## Run the pubcheck tests
 	@cd tools/pubcheck && go test ./...
+
+# The programs that the Working Groups download. The version in them is the
+# day and the commit.
+PLATFORMS := darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 windows-amd64
+
+release: ## Build pubcheck for every kind of computer, in tools/pubcheck/dist (GitHub does this after each push)
+	@rm -rf tools/pubcheck/dist && mkdir -p tools/pubcheck/dist
+	@for p in $(PLATFORMS); do \
+	  name=pubcheck-$$p; case $$p in windows-*) name=$$name.exe;; esac; \
+	  CGO_ENABLED=0 GOOS=$${p%-*} GOARCH=$${p#*-} go build -C tools/pubcheck -trimpath \
+	    -ldflags="-s -w -X 'main.version=$$(git log -1 --format='%cs, commit %h')'" -o dist/$$name . || exit 1; \
+	  echo "built $$name"; \
+	done
+	@cd tools/pubcheck/dist && if command -v sha512sum >/dev/null; then sha512sum pubcheck-*; else shasum -a 512 pubcheck-*; fi > SHA512SUMS

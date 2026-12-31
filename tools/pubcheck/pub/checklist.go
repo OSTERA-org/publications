@@ -56,8 +56,14 @@ func printChecklist(out io.Writer, reg *Registry, m *Metadata, v *Version, pdf [
 	row("Citation", v.Citation)
 
 	w("\nChecked for you:\n\n")
+	changes := printFindings(out, checkPDF(reg, m, v, pdf, now))
+	printByHand(out)
+	return changes
+}
+
+// printFindings writes what was found, and returns how many are CHANGE.
+func printFindings(out io.Writer, list []finding) int {
 	changes := 0
-	list := checkPDF(reg, m, v, pdf, now)
 	for _, want := range []status{ok, look, wrong} { // what to fix goes last
 		for _, c := range list {
 			if c.status != want {
@@ -66,14 +72,18 @@ func printChecklist(out io.Writer, reg *Registry, m *Metadata, v *Version, pdf [
 			if c.status == wrong {
 				changes++
 			}
-			w("  %-7s %s\n", c.status, strings.ReplaceAll(c.text, "\n", "\n"+strings.Repeat(" ", 10)))
+			fmt.Fprintf(out, "  %-7s %s\n", c.status, strings.ReplaceAll(c.text, "\n", "\n"+strings.Repeat(" ", 10)))
 		}
 	}
 
+	return changes
+}
+
+func printByHand(out io.Writer) {
+	w := func(format string, args ...any) { fmt.Fprintf(out, format, args...) }
 	w("\nThis tool cannot check these, so please look yourself:\n\n")
 	w("  * the abstract\n")
 	w("  * highlighted or colored text, tables, and pictures\n")
-	return changes
 }
 
 func peopleOrEmpty(list []Person) string {

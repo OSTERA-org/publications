@@ -11,7 +11,8 @@ import (
 	"unicode"
 )
 
-// The cover page of the final PDF is compared with metadata.yaml.
+// The cover page is compared with the record of the document, which is
+// metadata.yaml, or the registry.yaml of the work item (see checker.source).
 
 // plain is text without spaces and with simple quotes and dashes, so that
 // line breaks and typography make no difference when two are compared. at
@@ -132,7 +133,7 @@ type field struct {
 // checkCoverPage compares each value on the cover page. The values are
 // looked for in the order of the template, and whatever is left between two
 // of them is reported, so a value that is wrong, missing, or extra is found.
-func checkCoverPage(reg *Registry, m *Metadata, v *Version, above, values, version string) []finding {
+func checkCoverPage(reg *Registry, m *Metadata, v *Version, at stage, above, values, version string) []finding {
 	var bad []finding
 	add := func(format string, args ...any) { bad = append(bad, finding{wrong, fmt.Sprintf(format, args...)}) }
 
@@ -182,10 +183,19 @@ func checkCoverPage(reg *Registry, m *Metadata, v *Version, above, values, versi
 	if reg.Types[v.Type].Track == "standards" {
 		category = field{name: "category", want: "Standards Track"}
 	}
+	// A draft can be without a number, and its date does not matter yet.
+	number := field{name: "document number", want: identifier(v.Type, m.Number)}
+	if m.Number == 0 {
+		number = field{name: "document number", any: true}
+	}
+	date := field{name: "publication date", want: v.Published}
+	if at == draftStage {
+		date = field{name: "publication date", any: true}
+	}
 	fields := []field{
 		category,
-		{name: "document number", want: identifier(v.Type, m.Number)},
-		{name: "publication date", want: v.Published},
+		number,
+		date,
 		{name: "working group", want: wg},
 		{name: "authors", want: people(v.Authors)},
 		{name: "editors", want: people(v.Editors)},

@@ -11,7 +11,7 @@ make validate
 
 `make update` brings the repository up to date after you have changed it, and `make validate` checks that the result is correct and allowed.
 
-The everyday changes to `registry.yaml` have their own commands, so it never needs to be edited by hand: `make add-wg` adds a Working Group, and `make reserve` and `make assign` add a document number. `make prepare` and `make publish` publish a document. Each of them needs only a short name, such as `jcs`, or a Working Group id, such as `jss`. They look up everything else on wg.ostera.org, and ask their questions with a suggested answer in brackets (press Enter to accept it). All of them except `make prepare` run `make update` and `make validate` for you.
+The everyday changes to `registry.yaml` have their own commands, so it never needs to be edited by hand: `make add-wg` adds a Working Group, and `make reserve` and `make assign` add a document number. `make prepare` and `make publish` publish a document. `make check-pdf` checks any PDF at any time, and changes nothing. Each of them needs only a short name, such as `jcs`, or a Working Group id, such as `jss`. They look up everything else on wg.ostera.org, and ask their questions with a suggested answer in brackets (press Enter to accept it). All of them except `make prepare` run `make update` and `make validate` for you.
 
 Give the short name with `ID=`, such as `make assign ID=jcs`, or leave it out, and the command asks for it. The other commands are described below for completeness.
 
@@ -109,6 +109,29 @@ Neither of them creates a branch, commits, or pushes. That is always up to you, 
 
 **Options.** `make publish ID=jcs FORCE=1` publishes the document even when something is marked `CHANGE`. It still asks first. Use it only when what the tool found is right as it is.
 
+### make check-pdf FILE=file
+
+**What it does.** It checks any PDF, anywhere on your computer, with the same checks as `make publish`. It is not part of the publication process. It changes nothing, and it does not send the PDF anywhere.
+
+```
+make check-pdf FILE=~/Downloads/draft-ts-jordan-jcs-02.pdf
+```
+
+**When to use it.** At any time, for example while a draft is being written, or to try a new export before you replace the PDF that `make prepare` got.
+
+**What it compares with.** It finds the short name in the name of the file, or in the address in the Document Status section. If the version is in `docs/<short name>/metadata.yaml`, a final PDF is compared with that. Otherwise, the PDF is compared with the work item on wg.ostera.org. If there is none, it says so, and does the checks that do not need it. The first lines of the result say what it used.
+
+**The two stages.** A PDF whose name starts with `draft` is checked as a draft, and any other as a final document. For a draft, the publication date, the revision history, and the draft wording are not checked, a document number that is missing is fine, and last year in the copyright line is only `LOOK`. The number of another draft in the text, such as 01 in draft 02, is `CHANGE`.
+
+**Options.** All of them are optional:
+
+| Option | Use |
+| --- | --- |
+| `STAGE=final` or `STAGE=draft` | Choose the stage, for example to see what a draft still needs before it can be published |
+| `ID=jcs` | Give the short name, when it cannot be found from the file |
+
+The chairs have the same command in their Working Group repository. It uses this program, so there is only one set of checks. See [make release](#make-release).
+
 ### What Is Checked
 
 The PDF is read by pubcheck itself, so nothing else needs to be installed. It reads the PDFs of Google Docs, Word, and LaTeX, but not a scanned document, or one with a password. Each check gives one of these:
@@ -125,6 +148,7 @@ The PDF is read by pubcheck itself, so nothing else needs to be installed. It re
 | Cover page | The title, document type, or version at the top is wrong. In the table, the category, number, version, date, Working Group, authors, editors, updated or obsoleted documents, citation, or keywords do not match `metadata.yaml`, are missing, or are extra. The table must have a Version row |
 | Citation | It does not have the right title, authors, number, version, date, or address |
 | Publication date | It is in the future |
+| Official text | A section, such as Notice, Copyright, Document Status, or Normative Terms, does not have the current official text. See [The Official Text](#the-official-text) |
 | Copyright | The year is not this year, from the clock of the computer, or there is no copyright line |
 | Document Status | It does not have the permanent address, or has the wrong category |
 | Revision history | It does not have the publication date |
@@ -137,6 +161,18 @@ The PDF is read by pubcheck itself, so nothing else needs to be installed. It re
 | Comments | Comments, highlights, or other marks are left in the PDF |
 
 Page numbers in the results count from the first page of the file, as PDF viewers do.
+
+### The Official Text
+
+The official text is the wording that every document has to use. The master copy is in [official-text](https://github.com/OSTERA-org/draft-document-templates/tree/main/official-text) in the `draft-document-templates` repository. Every check downloads the newest one, and the result shows its commit.
+
+* `common/` is for every document. `standards-track/` and `informational-track/` are for that kind of document
+* the name of each file is the heading of its section, so `notice.md` is the text of the Notice section. `annex-note.md` and `appendix-note.md` are the line below the heading of every annex and appendix
+* text between `[ ` and ` ]` is filled in by each document, such as the year or the address
+* the Document Status, Copyright, and Notice sections must be in every document. The others are only checked when the document has that section
+* line breaks, and the kinds of quotes and dashes, make no difference. Every word does. Each difference is listed with its page, the official words, and the words in the PDF
+
+To change the official text, or to add one, change the files there. Nothing changes in pubcheck. If the text cannot be downloaded, a final document is marked `CHANGE`, because it was not checked, and a draft is marked `LOOK`.
 
 ### What Changed Since the Approved Draft
 
@@ -185,6 +221,12 @@ If the work item already has a reserved number, `make assign` offers to change i
 **What it does.** It runs pubcheck's own tests.
 
 **When to use it.** Only after changing pubcheck itself, in `tools/pubcheck/`. The publishing procedures never need it. GitHub runs it on every pull request as part of the Validate check.
+
+## make release
+
+**What it does.** It builds pubcheck for Mac, Windows, and Linux, in `tools/pubcheck/dist/`, with a `SHA512SUMS` file.
+
+**When to use it.** Normally never. GitHub runs it after each push to `main` that changes `tools/pubcheck/`, when the tests pass (see `.github/workflows/pubcheck.yml`), and puts the programs on the [pubcheck release](https://github.com/OSTERA-org/publications/releases/tag/pubcheck). The `make` commands of the Working Groups, and the checks of their pull requests, download the newest one from there. So when you change a check here, the chairs have it too, with the same result.
 
 ## make generate
 

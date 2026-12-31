@@ -1,5 +1,6 @@
 # Local pubcheck builds
 /tools/pubcheck/pubcheck
+/tools/pubcheck/dist/
 
 .DS_Store
 

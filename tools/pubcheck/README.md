@@ -8,7 +8,7 @@ runs it on every pull request and every push to main.
 | File | Contents |
 | --- | --- |
 | `main.go` | The command: reads the command line and calls the package |
-| `pub/` | The package that does the work: `pub.Update`, `pub.Validate`, `pub.Generate`, `pub.WriteChecksums`, `pub.Prepare`, `pub.Publish`, `pub.AddWorkingGroup`, `pub.AllocateNumber`, and `pub.FindRoot`, with the tests |
+| `pub/` | The package that does the work: `pub.Update`, `pub.Validate`, `pub.Generate`, `pub.WriteChecksums`, `pub.Prepare`, `pub.Publish`, `pub.CheckPDF`, `pub.AddWorkingGroup`, `pub.AllocateNumber`, and `pub.FindRoot`, with the tests |
 | `go.mod`, `go.sum` | The Go module, `github.com/OSTERA-org/publications/tools/pubcheck` |
 
 ## Commands
@@ -25,9 +25,11 @@ make generate
 make checksums DIR=docs/jcs/v1.0
 make prepare ID=jcs
 make publish ID=jcs
+make check-pdf FILE=~/Downloads/draft-ts-jordan-jcs-02.pdf
 make add-wg ID=jss
 make reserve ID=jcs
 make assign ID=jcs
+make release
 ```
 
 The Makefile runs `go run -C tools/pubcheck . <command>`. From this folder,
@@ -70,6 +72,14 @@ The commands are:
   when anything is wrong, unless `-force` is given. Then it runs **update** and **validate**, and prints the git
   commands to use next. Neither command creates a branch, commits, or
   pushes.
+* **check-pdf [-stage draft|final] [-id SHORTNAME] FILE...** checks any
+  PDF with the same checks, and changes nothing. It needs no repository,
+  because the make commands of the Working Groups (wg-tools) download this
+  program and run it too. Then it reads `registry.yaml` from GitHub, and
+  `-record` and `-wg` give it the record of the work item. `-github` also
+  writes warnings for GitHub Actions. What it finds never makes it fail.
+* **version** shows the commit it was built from, when `make release` built
+  it.
 * **add-wg [ID]** adds a Working Group to `registry.yaml`, suggesting its
   name from the list of Working Groups on wg.ostera.org.
 * **reserve [SHORTNAME | URL]** and **assign [SHORTNAME | URL]** add the
@@ -85,6 +95,11 @@ and those in `registry.yaml`). Without one, they ask for it.
 **add-wg**, **reserve**, and **assign** edit `registry.yaml` line by line,
 so its comments are kept, read it back to check the change, and run
 **update** and **validate**. They never use git; they print the git steps.
+
+All the checks of a PDF are in `pub/checks.go`, `pub/cover.go`, and
+`pub/official.go`, and nowhere else. **prepare**, **publish**, and
+**check-pdf** all use them. The official text is not in the code: it is
+downloaded from the `draft-document-templates` repository each time.
 
 pubcheck ignores the operating system files listed under **update**
 wherever it reads a folder, so they never cause a problem.

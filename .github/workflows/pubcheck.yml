@@ -1,0 +1,55 @@
+# Builds pubcheck, so that the Working Groups can run its checks without
+# installing Go. It runs when a push to main changes tools/pubcheck, and
+# only when the tests pass. The programs, and their SHA-512 sums, replace
+# the earlier ones on the release called pubcheck. wg-tools downloads them
+# from there. It changes nothing else in this repository.
+
+name: Build pubcheck
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/pubcheck/**
+      - .github/workflows/pubcheck.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pubcheck-release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: tools/pubcheck/go.mod
+          cache-dependency-path: tools/pubcheck/go.sum
+
+      - name: Test pubcheck
+        run: make test
+
+      - name: Build it for each kind of computer
+        run: make release
+
+      - name: Put the programs on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            The checks of an OSTERA PDF, for the make commands of the Working Groups. They download it from here by themselves. This is not a publication.
+
+            Built from commit ${{ github.sha }}.
+        run: |
+          if gh release view pubcheck >/dev/null 2>&1; then
+            gh release edit pubcheck --notes "$NOTES"
+          else
+            gh release create pubcheck --target "$GITHUB_SHA" --latest=false --title pubcheck --notes "$NOTES"
+          fi
+          gh release upload pubcheck tools/pubcheck/dist/* --clobber

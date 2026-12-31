@@ -1,5 +1,35 @@
 {
   "schema_version": 1,
   "site": "https://pub.ostera.org/",
-  "documents": []
+  "documents": [
+    {
+      "number": 1000,
+      "identifier": "OSTERA TS 1000",
+      "shortname": "jcs",
+      "title": "JSON Canonicalization Scheme (JCS)",
+      "type": "TS",
+      "working_group": "jss",
+      "working_group_name": "JSON Signature Scheme (JSS)",
+      "authoritative_language": "en",
+      "authoritative_format": "pdf",
+      "url": "https://pub.ostera.org/jcs/",
+      "metadata": "https://pub.ostera.org/jcs/metadata.yaml",
+      "latest_version": "1.0",
+      "versions": [
+        {
+          "version": "1.0",
+          "type": "TS",
+          "status": "published",
+          "published": "2026-12-30",
+          "url": "https://pub.ostera.org/jcs/v1.0/",
+          "files": [
+            "https://pub.ostera.org/jcs/v1.0/OSTERA-TS-1000-2026-JCS-v1.0-en.pdf"
+          ],
+          "checksums": "https://pub.ostera.org/jcs/v1.0/SHA512SUMS",
+          "citation": "A. Rundgren, B. Jordan, and S. Erdtman, \"JSON Canonicalization Scheme (JCS),\" OSTERA, Geneva, Switzerland, OSTERA TS 1000, ver. 1.0, Dec. 30, 2026. [Online]. Available: https://pub.ostera.org/jcs/",
+          "corrections": []
+        }
+      ]
+    }
+  ]
 }

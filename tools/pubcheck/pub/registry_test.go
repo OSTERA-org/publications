@@ -414,7 +414,7 @@ func TestPublishAddsTheNextNumber(t *testing.T) {
 	sites(t, testHub, nil, srv)
 	var out bytes.Buffer
 	// Only the short name is given, so prepare finds the work item.
-	if err := prepareAndPublish(root, "", "jes\n\n", &out, publishNow); err != nil {
+	if err := prepareAndPublish(root, "", "jes\n2026-12-20\n", &out, publishNow); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "Found JSON Encryption Scheme (JES), in Working Group jss") {

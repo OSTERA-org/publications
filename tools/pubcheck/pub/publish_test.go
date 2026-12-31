@@ -8,6 +8,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,6 +64,29 @@ func TestCitationDate(t *testing.T) {
 	} {
 		if got := citationDate(in); got != want {
 			t.Errorf("citationDate(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestWithCitationDate(t *testing.T) {
+	for in, want := range map[string]string{
+		`"JCS," ver. 1.0, Nov. 24, 2026. [Online].`: `"JCS," ver. 1.0, June 3, 2027. [Online].`,
+		`"JSS," ver. 1.0, Sept. 5, 2026.`:           `"JSS," ver. 1.0, June 3, 2027.`,
+		`"JSS," ver. 1.1. [Online].`:                `"JSS," ver. 1.1. [Online].`,
+	} {
+		got := withCitationDate(in, "2027-06-03")
+		if got != want {
+			t.Errorf("withCitationDate(%q) = %q, want %q", in, got, want)
+		}
+		if d := citationDate(got); d != "" && d != "2027-06-03" {
+			t.Errorf("%q has the date %q", got, d)
+		}
+	}
+	// Every month can be read again.
+	for m := 1; m <= 12; m++ {
+		date := fmt.Sprintf("2027-%02d-05", m)
+		if got := citationDate(withCitationDate("Jan. 1, 2026", date)); got != date {
+			t.Errorf("%s became %s", date, got)
 		}
 	}
 }
@@ -183,7 +207,7 @@ func TestPublishNewDocument(t *testing.T) {
 
 	var out bytes.Buffer
 	// The defaults for the date and the branch, and yes to the commit.
-	if err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n", &out, publishNow); err != nil {
+	if err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "2026-12-20\n", &out, publishNow); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	// Nothing in git changed. The commands it prints do the rest.
@@ -255,7 +279,7 @@ func TestPublishFromWorkingGroupWithDash(t *testing.T) {
 	defer srv.Close()
 
 	var out bytes.Buffer
-	if err := prepareAndPublish(root, srv.URL+"/stramien-taken/work-items/jes/", "\n", &out, publishNow); err != nil {
+	if err := prepareAndPublish(root, srv.URL+"/stramien-taken/work-items/jes/", "2026-12-20\n", &out, publishNow); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if meta := readText(t, root, "docs/jes/metadata.yaml"); !strings.Contains(meta, "working_group: stramien-taken\n") {
@@ -289,7 +313,7 @@ func TestPublishNewVersion(t *testing.T) {
 	srv := wgSite(t, "jcs", item, map[string][]byte{"v1.1/draft-ts-jordan-jcs-01.pdf": pdf})
 	var out bytes.Buffer
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
-	if err := prepareAndPublish(root, srv.URL+"/jss/work-items/jcs/v1.1/01/", "\n", &out, now); err != nil {
+	if err := prepareAndPublish(root, srv.URL+"/jss/work-items/jcs/v1.1/01/", "2027-03-01\n", &out, now); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	meta := readText(t, root, "docs/jcs/metadata.yaml")
@@ -354,7 +378,7 @@ func TestPublishRefused(t *testing.T) {
 			}
 			srv := wgSite(t, "jes", item, map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 			var out bytes.Buffer
-			err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/"+c.url, "\n", &out, c.now)
+			err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/"+c.url, "2026-12-20\n", &out, c.now)
 			if err == nil || !strings.Contains(out.String()+err.Error(), c.want) {
 				t.Fatalf("want an error with %q, got %v\n%s", c.want, err, out.String())
 			}
@@ -377,7 +401,7 @@ func TestPublishRefused(t *testing.T) {
 		delete(draft02(item), "editors")
 		srv := wgSite(t, "jes", item, map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 		var out bytes.Buffer
-		err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n", &out, publishNow)
+		err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "2026-12-20\n", &out, publishNow)
 		if err == nil || !strings.Contains(out.String()+err.Error(), "lists no authors and no editors") {
 			t.Fatalf("want only the authors error, got %v\n%s", err, out.String())
 		}
@@ -390,7 +414,7 @@ func TestPublishRefused(t *testing.T) {
 		root := publishFixture(t)
 		srv := wgSite(t, "jes", jesItem(pdf), map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": []byte("%PDF changed\n")})
 		var out bytes.Buffer
-		err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "\n", &out, publishNow)
+		err := prepareAndPublish(root, srv.URL+"/jss/work-items/jes/", "2026-12-20\n", &out, publishNow)
 		if err == nil || !strings.Contains(err.Error(), "does not match its SHA-512 sum") {
 			t.Fatalf("want a sum error, got %v", err)
 		}
@@ -403,7 +427,7 @@ func TestPublishRefused(t *testing.T) {
 		srv := wgSite(t, "jes", jesItem(pdf), map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 		root := publishFixture(t)
 		var out bytes.Buffer
-		if err := Prepare(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("\n"), &out, publishNow); err != nil {
+		if err := Prepare(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("2026-12-20\n"), &out, publishNow); err != nil {
 			t.Fatal(err)
 		}
 		if err := Publish(root, "jes", strings.NewReader("no\n"), &out, publishNow, false); err != nil {
@@ -423,7 +447,7 @@ func TestPublishRefused(t *testing.T) {
 		item["number"] = ""
 		srv := wgSite(t, "jes", item, nil)
 		var out bytes.Buffer
-		err := Prepare(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("\n"), &out, publishNow)
+		err := Prepare(root, srv.URL+"/jss/work-items/jes/", strings.NewReader("2026-12-20\n"), &out, publishNow)
 		if err == nil || !strings.Contains(out.String(), "assign one first with make assign ID=jes") {
 			t.Fatalf("got %v\n%s", err, out.String())
 		}

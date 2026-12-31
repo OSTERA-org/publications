@@ -42,8 +42,9 @@ import (
 //     number is reserved or assigned to this work item in registry.yaml
 //     (or, when registry.yaml does not have it yet, it is the next free
 //     number in its range, and is added),
-//  3. asks for the publication date (the date in the document, which is
-//     the date it was approved),
+//  3. asks for the publication date (the date in the document, suggesting
+//     today), which cannot be before the approval, or before the last
+//     Last Call or Public Review closed,
 //  4. downloads the PDF, checks its SHA-512 sum against the working group
 //     site, and saves it under its published name,
 //  5. writes docs/<shortname>/metadata.yaml and the number's state in
@@ -82,11 +83,20 @@ func Prepare(root, address string, in io.Reader, out io.Writer, now time.Time) e
 	say("  %s\n\n", target.draftPage(plan.version.Version, plan.draft.Draft))
 
 	// 3. The publication date.
-	date := ask.text("Publication date, the date in the document, which is the date it was approved (yyyy-mm-dd)", plan.date)
+	if plan.version.Approved != nil {
+		say("It was approved on %s. The publication date can be later.\n", plan.version.Approved.Date)
+	}
+	date := ask.text("Publication date, the date in the document (yyyy-mm-dd)", plan.date)
 	if !validDate(date) {
 		return fmt.Errorf("%q is not a date in yyyy-mm-dd form; nothing was changed", date)
 	}
+	if why := plan.tooEarly(date); why != "" {
+		return fmt.Errorf("the publication date, %s, is %s; nothing was changed", date, why)
+	}
 	plan.date = date
+	if d := citationDate(plan.draft.Citation); d != "" && d != date {
+		say("\nThe citation of the draft has another date, %s, so its date is changed to\n%s in metadata.yaml. Change it in the PDF too, and ask the chairs to change\nit after citation: in the work item's registry.yaml.\n", d, date)
+	}
 	if dirty, err := changedFiles(root, publicationPaths(target.id)); err != nil {
 		return err
 	} else if len(dirty) > 0 {
@@ -682,19 +692,30 @@ func planPublication(root string, reg *Registry, t workItemURL, item *wgItem, no
 		}
 	}
 
-	// The publication date: the date the working group last approved it,
-	// which is also the date in the document, or else the date in the
-	// citation, or else today.
-	if v.Approved != nil {
-		pl.date = v.Approved.Date
-	}
-	if pl.date == "" {
-		pl.date = citationDate(d.Citation)
-	}
-	if pl.date == "" {
-		pl.date = today
-	}
+	pl.date = today
 	return pl
+}
+
+// tooEarly says why date cannot be the publication date, or returns
+// nothing. A document can be approved before its Last Call or Public Review
+// closes, on the condition that it does not change, but it is not published
+// until after they close.
+func (pl *publication) tooEarly(date string) string {
+	v := pl.version
+	if v.Approved != nil && date < v.Approved.Date {
+		return "before the approval on " + v.Approved.Date
+	}
+	for _, d := range v.Drafts {
+		for _, s := range []struct {
+			name string
+			step *wgStep
+		}{{"Working Group Last Call", d.LastCall}, {"Public Review", d.PublicReview}} {
+			if s.step != nil && s.step.Withdrawn == "" && date <= s.step.Closes {
+				return fmt.Sprintf("not after the %s of draft %s, which closed on %s", s.name, d.Draft, s.step.Closes)
+			}
+		}
+	}
+	return ""
 }
 
 // fullStep reports whether a Working Group Last Call or Public Review lasted
@@ -731,6 +752,19 @@ func citationDate(citation string) string {
 	return t.Format("2006-01-02")
 }
 
+// withCitationDate replaces the date of a citation with date, because the
+// citation of the approved draft was written before the publication date
+// was known. A citation without a date stays as it is.
+func withCitationDate(citation, date string) string {
+	at := citationDateRE.FindStringIndex(citation)
+	t, err := time.Parse("2006-01-02", date)
+	if at == nil || err != nil {
+		return citation
+	}
+	months := []string{"Jan.", "Feb.", "Mar.", "Apr.", "May", "June", "July", "Aug.", "Sept.", "Oct.", "Nov.", "Dec."}
+	return citation[:at[0]] + fmt.Sprintf("%s %d, %d", months[t.Month()-1], t.Day(), t.Year()) + citation[at[1]:]
+}
+
 // newVersion is the version entry this publication adds.
 func (pl *publication) newVersion() Version {
 	d := pl.draft
@@ -744,7 +778,7 @@ func (pl *publication) newVersion() Version {
 		Formats:     []string{"pdf"},
 		Authors:     d.Authors,
 		Editors:     d.Editors,
-		Citation:    strings.Join(strings.Fields(d.Citation), " "),
+		Citation:    withCitationDate(strings.Join(strings.Fields(d.Citation), " "), pl.date),
 		Corrections: []Correction{},
 	}
 }

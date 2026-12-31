@@ -23,7 +23,7 @@ func prepared(t *testing.T, change func(map[string]any)) (root, folder string, o
 	srv := wgSite(t, "jes", item, map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf})
 	sites(t, testHub, nil, srv)
 	out = &bytes.Buffer{}
-	if err := Prepare(root, "jes", strings.NewReader("\n"), out, publishNow); err != nil {
+	if err := Prepare(root, "jes", strings.NewReader("2026-12-20\n"), out, publishNow); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	return root, filepath.Join(root, "docs", "jes", "v1.0"), out
@@ -229,5 +229,34 @@ func TestPublishAfterPushingTooEarly(t *testing.T) {
 	write(t, root, name, final+"\n")
 	if err := checkHistory(root, "HEAD", p); err != nil || p.Len() != 1 {
 		t.Errorf("a published PDF was changed: %v %+v", err, p.list)
+	}
+}
+
+// The approval can come before the Public Review closes, but the
+// publication cannot.
+func TestPublicationDate(t *testing.T) {
+	for date, want := range map[string]string{
+		"2026-11-04": "before the approval on 2026-11-05",
+		"2026-11-30": "not after the Public Review of draft 02, which closed on 2026-11-30",
+		"2026-12-01": "",
+		"":           "", // today
+	} {
+		root := publishFixture(t)
+		pdf := jesPDF()
+		item := jesItem(pdf)
+		item["versions"].([]any)[0].(map[string]any)["approved"] = map[string]any{"draft": "02", "date": "2026-11-05"}
+		sites(t, testHub, nil, wgSite(t, "jes", item, map[string][]byte{"v1.0/draft-ts-jordan-jes-02.pdf": pdf}))
+		var out bytes.Buffer
+		err := Prepare(root, "jes", strings.NewReader(date+"\n"), &out, publishNow)
+		if want == "" {
+			if date == "" {
+				date = publishNow.Format("2006-01-02")
+			}
+			if err != nil || !strings.Contains(readText(t, root, "docs/jes/metadata.yaml"), "    published: "+date+"\n") || citationDate(strings.Join(strings.Fields(readText(t, root, "docs/jes/metadata.yaml")), " ")) != date {
+				t.Errorf("%s: %v\n%s", date, err, out.String())
+			}
+		} else if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", date, err, want)
+		}
 	}
 }

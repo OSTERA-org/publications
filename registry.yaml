@@ -82,5 +82,5 @@ working_groups:
 numbers:
   - number: 1000
     shortname: jcs
-    state: active
+    state: assigned
     allocated: 2026-11-04
